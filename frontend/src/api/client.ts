@@ -14,6 +14,7 @@ import type {
   OfficialJob,
   Reminder,
   ResumeAnalysis,
+  ResumeGap,
   ResumeTemplate,
   Health,
   JobSearchForm,
@@ -133,9 +134,17 @@ export function chat(messages: ChatMessage[]): Promise<ChatResponse> {
   });
 }
 
+export type StreamInfo = {
+  model: string;
+  demo: boolean;
+  resume?: ResumeData;
+  missing?: string[];
+  gaps?: ResumeGap[];
+};
+
 export type StreamHandlers = {
   onDelta: (delta: string) => void;
-  onDone?: (info: { model: string; demo: boolean }) => void;
+  onDone?: (info: StreamInfo) => void;
   signal?: AbortSignal;
 };
 
@@ -176,6 +185,9 @@ export async function chatStream(messages: ChatMessage[], handlers: StreamHandle
       error?: string;
       model?: string;
       demo?: boolean;
+      resume?: ResumeData;
+      missing?: string[];
+      gaps?: ResumeGap[];
     };
     try {
       event = JSON.parse(payload);
@@ -187,7 +199,13 @@ export async function chatStream(messages: ChatMessage[], handlers: StreamHandle
     }
     if (event.delta) handlers.onDelta(event.delta);
     if (event.done) {
-      handlers.onDone?.({ model: event.model ?? "", demo: Boolean(event.demo) });
+      handlers.onDone?.({
+        model: event.model ?? "",
+        demo: Boolean(event.demo),
+        resume: event.resume,
+        missing: event.missing,
+        gaps: event.gaps,
+      });
     }
   };
 

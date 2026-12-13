@@ -21,6 +21,7 @@ from app.services.resume_analyze import analyze_resume
 from app.services.resume_docx import build_resume_docx
 from app.services.resume_pdf import build_resume_pdf
 from app.services.resume_templates import RESUME_TEMPLATES, normalize_template
+from app.services.resume_gaps import build_gaps
 from app.services.store import load_resume, load_resume_meta, save_resume
 
 router = APIRouter(
@@ -52,6 +53,7 @@ async def extract(body: ExtractRequest) -> ExtractResponse:
             return ExtractResponse(
                 resume=demo.model_dump(),
                 missing=missing_fields(demo),
+                gaps=[gap.as_dict() for gap in build_gaps(demo)],
                 model="demo",
                 demo=True,
             )
@@ -69,6 +71,7 @@ async def extract(body: ExtractRequest) -> ExtractResponse:
     return ExtractResponse(
         resume=resume.model_dump(),
         missing=missing_fields(resume),
+        gaps=[gap.as_dict() for gap in build_gaps(resume)],
         model=settings.deepseek_model,
     )
 

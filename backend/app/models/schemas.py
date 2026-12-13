@@ -17,6 +17,9 @@ class ChatResponse(BaseModel):
     content: str
     model: str
     demo: bool = False
+    resume: dict[str, Any] | None = None
+    missing: list[str] = Field(default_factory=list)
+    gaps: list[dict[str, str]] = Field(default_factory=list)
 
 
 class JobSearchRequest(BaseModel):
@@ -85,6 +88,7 @@ class ExtractRequest(BaseModel):
 class ExtractResponse(BaseModel):
     resume: dict[str, Any]
     missing: list[str] = Field(default_factory=list)
+    gaps: list[dict[str, str]] = Field(default_factory=list)
     model: str
     demo: bool = False
 

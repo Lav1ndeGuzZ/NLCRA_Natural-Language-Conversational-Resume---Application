@@ -10,12 +10,12 @@ import { App as AntApp, Button, Input, Space, Tag, Typography } from "antd";
 import { useNavigate } from "react-router-dom";
 import { analyzeResume, chatStream, extractResume, getHealth, getHistory, saveHistory } from "../api/client";
 import { useSessionStore } from "../store/session";
-import type { ChatMessage } from "../types";
+import type { ChatMessage, ResumeGap } from "../types";
 
 const INITIAL_MESSAGE: ChatMessage = {
   role: "assistant",
   content:
-    "你好，我是职途助手。我会按 6 块帮你整理：项目、学校/专业/成绩、工作/实习、技能、项目经验、求职意向。先从最近一段项目或实习开始：你做了什么、你负责哪部分、结果如何？",
+    "用一段或几段话讲讲你自己就行：学校与专业、实习或工作、做过的项目、掌握的技能、想去什么岗位和城市，想到哪说到哪。我会自动识别并整理成结构化简历，只针对缺失或说得不具体的地方追问。",
 };
 
 export default function Chat() {
@@ -28,6 +28,7 @@ export default function Chat() {
   const [input, setInput] = useState("");
   const [lastDemo, setLastDemo] = useState(false);
   const [streaming, setStreaming] = useState(false);
+  const [gaps, setGaps] = useState<ResumeGap[]>([]);
   const logRef = useRef<HTMLDivElement>(null);
   const hydratedRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -85,7 +86,11 @@ export default function Chat() {
             return copy;
           });
         },
-        onDone: (info) => setLastDemo(info.demo),
+        onDone: (info) => {
+          setLastDemo(info.demo);
+          if (info.resume) setResumeDraft(info.resume, info.missing ?? []);
+          setGaps(info.gaps ?? []);
+        },
       });
     } catch (error) {
       if ((error as Error)?.name !== "AbortError") {
@@ -116,6 +121,7 @@ export default function Chat() {
     },
     onSuccess: ({ result, analysis }) => {
       setResumeDraft(result.resume, result.missing);
+      setGaps(result.gaps ?? []);
       setResumeAnalysis(analysis?.data ?? null);
       message.success(
         result.missing.length > 0
@@ -172,7 +178,7 @@ export default function Chat() {
             <Input.TextArea
               value={input}
               onChange={(event) => setInput(event.target.value)}
-              placeholder="描述你的经历，或问一个求职问题…（Enter 发送，Shift+Enter 换行）"
+              placeholder="用一段话讲讲你的经历、技能或想投的岗位…（Enter 发送，Shift+Enter 换行）"
               autoSize={{ minRows: 1, maxRows: 5 }}
               onPressEnter={(event) => {
                 if (!event.shiftKey) {
@@ -222,6 +228,24 @@ export default function Chat() {
               <Typography.Paragraph type="warning" style={{ fontSize: 11, marginTop: 10 }}>
                 最近一条是演示回复。配置 DEEPSEEK_API_KEY 后会切换为真实模型。
               </Typography.Paragraph>
+            )}
+          </div>
+
+          <div className="panel">
+            <h3 style={{ fontSize: 14 }}>
+              <MessageOutlined /> 待补全 / 需澄清
+            </h3>
+            {gaps.length === 0 ? (
+              <div style={{ fontSize: 12, color: "#64748b" }}>暂无缺口，助手不会追问无关问题。</div>
+            ) : (
+              <Space direction="vertical" size={6} style={{ width: "100%" }}>
+                {gaps.map((gap) => (
+                  <div key={gap.field} style={{ fontSize: 12, lineHeight: 1.6 }}>
+                    <Tag color="gold">{gap.label}</Tag>
+                    <span style={{ color: "#64748b" }}>{gap.reason}</span>
+                  </div>
+                ))}
+              </Space>
             )}
           </div>
         </aside>

@@ -13,10 +13,20 @@ export type ChatMessage = {
   content: string;
 };
 
+export type ResumeGap = {
+  field: string;
+  label: string;
+  reason: string;
+  question: string;
+};
+
 export type ChatResponse = {
   content: string;
   model: string;
   demo: boolean;
+  resume?: ResumeData | null;
+  missing?: string[];
+  gaps?: ResumeGap[];
 };
 
 export type DemoJob = {
@@ -57,6 +67,7 @@ export type ExtractResult = {
   missing: string[];
   model: string;
   demo: boolean;
+  gaps?: ResumeGap[];
 };
 
 export type JobMatch = {
