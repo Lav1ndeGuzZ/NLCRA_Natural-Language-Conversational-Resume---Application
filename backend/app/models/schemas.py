@@ -39,6 +39,7 @@ class JobSearchRequest(BaseModel):
 class ApplyRequest(BaseModel):
     job_id: int
     job_kind: Literal["1", "2"]
+    idempotency_key: str = Field(default="", max_length=64)
 
 
 class ResumeExportRequest(BaseModel):
@@ -110,6 +111,8 @@ class HealthResponse(BaseModel):
     deepseek_configured: bool
     access_code_required: bool
     liepin_base_url: str
+    readiness: str = "ok"
+    checks: dict[str, Any] = Field(default_factory=dict)
 
 
 class DemoJob(BaseModel):

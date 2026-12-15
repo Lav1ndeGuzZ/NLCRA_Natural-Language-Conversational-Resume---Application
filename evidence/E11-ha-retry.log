@@ -1,0 +1,52 @@
+# tag=E11-ha-retry
+# timestamp=2026-12-15 09:22:49
+# scenario=猎聘查询接口遇上游 500 自动指数退避重试（最多 3 次）；401 鉴权失败不重试，直接提示重新生成 token；token 在审计日志中脱敏
+
+=== POST /api/liepin/jobs/search (上游前两次 500 后恢复) ===
+HTTP 200
+{
+  "ok": true,
+  "data": [
+    {
+      "jobId": 1001,
+      "jobKind": "2",
+      "title": "Java 后端开发工程师",
+      "company": "测试公司",
+      "city": "杭州",
+      "salary": "15-20K"
+    }
+  ],
+  "pages": 1,
+  "total": 1,
+  "cached": false,
+  "degraded": false,
+  "stale": false
+}
+
+=== mock 上游调用统计 ===
+{
+  "search_calls": 3,
+  "apply_calls": 0,
+  "resume_calls": 0,
+  "inflight": 0,
+  "max_inflight": 1
+}
+
+=== 审计日志 upstream_call 摘录 ===
+{"ts": "2026-12-15T01:22:49.097+00:00", "event": "upstream_call", "request_id": "87673903db79", "upstream": "liepin", "method": "POST", "path": "/mcp/search-job", "attempt": 1, "outcome": "http_retryable", "upstream_status": 500, "duration_ms": 166.7, "token": "***7890"}
+{"ts": "2026-12-15T01:22:49.232+00:00", "event": "upstream_call", "request_id": "87673903db79", "upstream": "liepin", "method": "POST", "path": "/mcp/search-job", "attempt": 2, "outcome": "http_retryable", "upstream_status": 500, "duration_ms": 28.3, "token": "***7890"}
+{"ts": "2026-12-15T01:22:49.494+00:00", "event": "upstream_call", "request_id": "87673903db79", "upstream": "liepin", "method": "POST", "path": "/mcp/search-job", "attempt": 3, "outcome": "ok", "upstream_status": 200, "duration_ms": 27.8, "token": "***7890"}
+
+=== POST /api/liepin/jobs/search (上游 401，不重试) ===
+HTTP 401
+{
+  "detail": "猎聘 token 无效或已过期，请重新生成。"
+}
+
+=== mock 上游调用统计（401 场景） ===
+{
+  "search_calls": 1
+}
+
+=== 审计日志 auth_error 摘录（token 已脱敏） ===
+{"ts": "2026-12-15T01:22:49.560+00:00", "event": "upstream_call", "request_id": "aa9d131f8db8", "upstream": "liepin", "method": "POST", "path": "/mcp/search-job", "attempt": 1, "outcome": "auth_error", "upstream_status": 401, "duration_ms": 28.8, "token": "***7890"}

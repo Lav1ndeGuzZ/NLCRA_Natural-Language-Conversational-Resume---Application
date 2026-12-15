@@ -6,6 +6,7 @@ from app.config import get_settings
 from app.models.match import MatchRequest, MatchResponse
 from app.models.resume import ResumeData
 from app.security import require_access_code
+from app.services.audit import audit
 from app.services.deepseek import DeepSeekError, DeepSeekNotConfigured
 from app.services.match import llm_match, rule_match
 
@@ -16,28 +17,41 @@ router = APIRouter(
 )
 
 
+def _rule_results(resume: ResumeData, jobs) -> list:
+    results = []
+    for index, job in enumerate(jobs):
+        item = rule_match(resume, job)
+        item.index = index
+        results.append(item)
+    return results
+
+
 @router.post("/score", response_model=MatchResponse)
 async def score_jobs(body: MatchRequest) -> MatchResponse:
     settings = get_settings()
     resume = ResumeData.model_validate(body.resume)
 
     if not settings.deepseek_configured:
-        results = []
-        for index, job in enumerate(body.jobs):
-            item = rule_match(resume, job)
-            item.index = index
-            results.append(item)
-        return MatchResponse(results=results, model="rule", demo=True)
+        reason = "未配置 DeepSeek Key，已使用规则匹配"
+        audit("match_degraded", reason=reason, jobs=len(body.jobs))
+        return MatchResponse(
+            results=_rule_results(resume, body.jobs),
+            model="rule",
+            demo=True,
+            degraded_reason=reason,
+        )
 
     try:
         results = await llm_match(resume, body.jobs)
     except (DeepSeekNotConfigured, DeepSeekError, ValueError) as exc:
-        results = []
-        for index, job in enumerate(body.jobs):
-            item = rule_match(resume, job)
-            item.index = index
-            results.append(item)
-        return MatchResponse(results=results, model="rule", demo=True)
+        reason = f"DeepSeek 不可用，已降级为规则匹配：{exc}"
+        audit("match_degraded", reason=reason[:200], jobs=len(body.jobs))
+        return MatchResponse(
+            results=_rule_results(resume, body.jobs),
+            model="rule",
+            demo=True,
+            degraded_reason=reason,
+        )
     except Exception as exc:  # noqa: BLE001 - degrade instead of blocking the user
         raise HTTPException(status_code=502, detail=f"匹配分析失败：{exc}") from exc
 

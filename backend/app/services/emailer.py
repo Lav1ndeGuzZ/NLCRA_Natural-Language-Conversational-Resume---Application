@@ -274,7 +274,7 @@ def sync_qq_replies(
     updated = 0
     replies: list[dict[str, Any]] = []
     try:
-        with imaplib.IMAP4_SSL(QQ_IMAP_HOST, QQ_IMAP_PORT) as imap:
+        with imaplib.IMAP4_SSL(QQ_IMAP_HOST, QQ_IMAP_PORT, timeout=30) as imap:
             imap.login(account, auth_code)
             imap.select("INBOX")
             status, data = imap.uid("search", None, f'(SINCE "{since}")')

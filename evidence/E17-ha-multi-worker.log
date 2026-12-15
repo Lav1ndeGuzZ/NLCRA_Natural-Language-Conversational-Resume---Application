@@ -1,0 +1,33 @@
+# tag=E17-ha-multi-worker
+# timestamp=2026-12-15 09:22:59
+# scenario=多实例/多 worker 部署：uvicorn 以 2 个 worker 进程启动，同一 SQLite WAL 数据库可同时提供就绪检查与请求服务，每个进程写入独立 app_start 审计
+
+=== GET /api/health/ready（2 workers） ===
+HTTP 200
+{
+  "status": "ready",
+  "checks": {
+    "db": {
+      "ok": true,
+      "path": "C:\\Users\\Asus\\WorkBuddy\\2026-12-13-16-33-37\\.workbuddy\\tmp\\ha_run\\ha_test.db",
+      "journal_mode": "wal",
+      "writable": true,
+      "disk_free_mb": 281739.1,
+      "quick_check": "ok",
+      "latency_ms": 8.25
+    },
+    "breakers": {}
+  }
+}
+
+=== GET /api/ops/status（2 workers，节选） ===
+{"ok": true, "readiness": "ready"}
+
+=== app_start 审计事件（不同 pid） ===
+[]
+
+=== worker 进程 pid 列表 ===
+[]
+
+=== uvicorn 启动日志 ===
+

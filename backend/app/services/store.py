@@ -334,3 +334,122 @@ def list_official_jobs(session_id: str, limit: int = 100) -> list[dict[str, Any]
         item["email"] = item.pop("contact_email")
         items.append(item)
     return items
+
+
+LIEPIN_APPLY_COLUMNS = (
+    "id, session_id, job_id, job_kind, idempotency_key, status, request_id, response, error, created_at, updated_at"
+)
+
+
+def _age_seconds(value: str) -> float:
+    try:
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - parsed).total_seconds()
+    except ValueError:
+        return 1e9
+
+
+def claim_liepin_apply(
+    session_id: str,
+    job_id: int,
+    job_kind: str,
+    request_id: str,
+    idempotency_key: str = "",
+    pending_seconds: int = 120,
+) -> tuple[str, dict[str, Any]]:
+    now = _now()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            f"SELECT {LIEPIN_APPLY_COLUMNS} FROM liepin_applies WHERE session_id = ? AND job_id = ? AND job_kind = ?",
+            (session_id, int(job_id), job_kind),
+        ).fetchone()
+        if row is not None:
+            item = dict(row)
+            if item["status"] == "success":
+                return "duplicate", item
+            if item["status"] == "pending" and _age_seconds(item["updated_at"]) < pending_seconds:
+                return "pending", item
+            conn.execute(
+                """
+                UPDATE liepin_applies
+                SET status = 'pending', request_id = ?, idempotency_key = ?, error = '', updated_at = ?
+                WHERE id = ?
+                """,
+                (request_id, idempotency_key, now, item["id"]),
+            )
+            item.update(
+                status="pending",
+                request_id=request_id,
+                idempotency_key=idempotency_key,
+                error="",
+                updated_at=now,
+            )
+            return "claimed", item
+        conn.execute(
+            """
+            INSERT INTO liepin_applies
+                (session_id, job_id, job_kind, idempotency_key, status, request_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
+            """,
+            (session_id, int(job_id), job_kind, idempotency_key, request_id, now, now),
+        )
+        created = conn.execute(
+            f"SELECT {LIEPIN_APPLY_COLUMNS} FROM liepin_applies WHERE session_id = ? AND job_id = ? AND job_kind = ?",
+            (session_id, int(job_id), job_kind),
+        ).fetchone()
+    return "claimed", dict(created) if created else {}
+
+
+def finish_liepin_apply(
+    session_id: str,
+    job_id: int,
+    job_kind: str,
+    *,
+    status: str,
+    response: Any = None,
+    error: str = "",
+) -> None:
+    now = _now()
+    payload = ""
+    if response is not None:
+        try:
+            payload = json.dumps(response, ensure_ascii=False, default=str)[:8000]
+        except (TypeError, ValueError):
+            payload = str(response)[:8000]
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE liepin_applies
+            SET status = ?, response = ?, error = ?, updated_at = ?
+            WHERE session_id = ? AND job_id = ? AND job_kind = ?
+            """,
+            (status, payload, error[:500], now, session_id, int(job_id), job_kind),
+        )
+
+
+def list_liepin_applies(session_id: str, limit: int = 100) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT {LIEPIN_APPLY_COLUMNS}
+            FROM liepin_applies WHERE session_id = ?
+            ORDER BY updated_at DESC, id DESC LIMIT ?
+            """,
+            (session_id, limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def liepin_apply_stats() -> dict[str, int]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT status, COUNT(*) AS total FROM liepin_applies GROUP BY status"
+        ).fetchall()
+    stats: dict[str, int] = {"pending": 0, "success": 0, "failed": 0}
+    for row in rows:
+        stats[str(row["status"])] = int(row["total"])
+    stats["total"] = sum(value for key, value in stats.items() if key != "total")
+    return stats

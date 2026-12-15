@@ -1,0 +1,27 @@
+# tag=E16-ha-match-degrade
+# timestamp=2026-12-15 09:22:58
+# scenario=模型依赖降级：未配置或无法连接 DeepSeek 时，岗位匹配自动降级为规则匹配并返回 degraded_reason，接口保持可用
+
+=== POST /api/match/score（DEEPSEEK_API_KEY 为空） ===
+HTTP 200
+{
+  "results": [
+    {
+      "index": 0,
+      "score": 45,
+      "matched": [],
+      "missing": [
+        "Java",
+        "Spring Boot",
+        "MySQL"
+      ],
+      "suggestion": "补一条与「Java」相关的量化成果"
+    }
+  ],
+  "model": "rule",
+  "demo": true,
+  "degraded_reason": "未配置 DeepSeek Key，已使用规则匹配"
+}
+
+=== 审计日志 match_degraded 摘录 ===
+{"ts": "2026-12-15T01:22:58.821+00:00", "event": "match_degraded", "reason": "未配置 DeepSeek Key，已使用规则匹配", "jobs": 1}

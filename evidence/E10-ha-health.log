@@ -1,0 +1,119 @@
+# tag=E10-ha-health
+# timestamp=2026-12-15 09:22:48
+# scenario=健康检查分层：存活探针 /api/health/live、就绪探针 /api/health/ready（含数据库 WAL 与可写检查）、/api/health 汇总体、/api/ops/status 运维状态
+
+=== GET /api/health/live ===
+HTTP 200
+{
+  "status": "ok",
+  "service": "NLCRA",
+  "version": "0.1.0",
+  "ts": 1797297768.755
+}
+
+=== GET /api/health/ready ===
+HTTP 200
+{
+  "status": "ready",
+  "checks": {
+    "db": {
+      "ok": true,
+      "path": "C:\\Users\\Asus\\WorkBuddy\\2026-12-13-16-33-37\\.workbuddy\\tmp\\ha_run\\ha_test.db",
+      "journal_mode": "wal",
+      "writable": true,
+      "disk_free_mb": 281739.2,
+      "quick_check": "ok",
+      "latency_ms": 6.48
+    },
+    "breakers": {}
+  }
+}
+
+=== GET /api/health ===
+HTTP 200
+{
+  "status": "ok",
+  "version": "0.1.0",
+  "environment": "development",
+  "demo_mode": false,
+  "deepseek_configured": false,
+  "access_code_required": false,
+  "liepin_base_url": "http://127.0.0.1:18799",
+  "readiness": "ready",
+  "checks": {
+    "db": {
+      "ok": true,
+      "path": "C:\\Users\\Asus\\WorkBuddy\\2026-12-13-16-33-37\\.workbuddy\\tmp\\ha_run\\ha_test.db",
+      "journal_mode": "wal",
+      "writable": true,
+      "disk_free_mb": 281739.2,
+      "quick_check": "ok",
+      "latency_ms": 6.18
+    },
+    "breakers": {},
+    "cache": {
+      "entries": 0,
+      "hits": 0,
+      "misses": 0,
+      "stale_hits": 0,
+      "max_entries": 200
+    },
+    "liepin_applies": {
+      "pending": 0,
+      "success": 0,
+      "failed": 0,
+      "total": 0
+    }
+  }
+}
+
+=== GET /api/ops/status ===
+HTTP 200
+{
+  "ok": true,
+  "readiness": "ready",
+  "settings": {
+    "demo_mode": false,
+    "deepseek_configured": false,
+    "liepin_retry_attempts": 3,
+    "liepin_circuit_fail_threshold": 3,
+    "liepin_circuit_reset_seconds": 1.5,
+    "liepin_cache_ttl_seconds": 1,
+    "liepin_max_concurrency": 4,
+    "liepin_apply_pending_seconds": 60
+  },
+  "checks": {
+    "db": {
+      "ok": true,
+      "path": "C:\\Users\\Asus\\WorkBuddy\\2026-12-13-16-33-37\\.workbuddy\\tmp\\ha_run\\ha_test.db",
+      "journal_mode": "wal",
+      "writable": true,
+      "disk_free_mb": 281739.2,
+      "quick_check": "ok",
+      "latency_ms": 6.25
+    },
+    "breakers": {},
+    "cache": {
+      "entries": 0,
+      "hits": 0,
+      "misses": 0,
+      "stale_hits": 0,
+      "max_entries": 200
+    },
+    "liepin_applies": {
+      "pending": 0,
+      "success": 0,
+      "failed": 0,
+      "total": 0
+    }
+  },
+  "audit_recent": [
+    {
+      "ts": "2026-12-15T01:22:48.178+00:00",
+      "event": "app_start",
+      "pid": 37000,
+      "version": "0.1.0",
+      "environment": "development"
+    }
+  ]
+}

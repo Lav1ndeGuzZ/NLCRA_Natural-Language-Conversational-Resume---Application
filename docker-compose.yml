@@ -1,9 +1,13 @@
 services:
-  api:
+  api-a:
     build:
       context: ./backend
     env_file:
       - .env
+    environment:
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - api_data:/app/data
     restart: unless-stopped
     expose:
       - "8000"
@@ -13,9 +17,34 @@ services:
           "CMD",
           "python",
           "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=3)",
         ]
-      interval: 20s
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  api-b:
+    build:
+      context: ./backend
+    env_file:
+      - .env
+    environment:
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - api_data:/app/data
+    restart: unless-stopped
+    expose:
+      - "8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=3)",
+        ]
+      interval: 10s
       timeout: 5s
       retries: 3
       start_period: 10s
@@ -27,6 +56,11 @@ services:
     ports:
       - "8080:80"
     depends_on:
-      api:
+      api-a:
+        condition: service_healthy
+      api-b:
         condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  api_data:

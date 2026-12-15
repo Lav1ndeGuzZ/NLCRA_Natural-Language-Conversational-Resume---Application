@@ -1,0 +1,109 @@
+# tag=E14-ha-idempotent-apply
+# timestamp=2026-12-15 09:22:56
+# scenario=投递幂等：同一会话同一岗位重复投递直接返回首次结果，不再调用猎聘；并发提交只放行一个，其余返回 409 处理中；投递类 POST 不自动重试
+
+=== 首次投递 POST /api/liepin/apply job_id=777 ===
+HTTP 200
+{
+  "ok": true,
+  "duplicate": false,
+  "request_id": "fcc7ee696676",
+  "data": {
+    "success": true,
+    "data": {
+      "applyId": 90001,
+      "status": "submitted"
+    }
+  }
+}
+
+=== 上游 apply 调用次数（首次=1） ===
+{"apply_calls": 1}
+
+=== 重复投递同一岗位 ===
+HTTP 200
+{
+  "ok": true,
+  "duplicate": true,
+  "request_id": "fcc7ee696676",
+  "data": {
+    "success": true,
+    "data": {
+      "applyId": 90001,
+      "status": "submitted"
+    }
+  }
+}
+
+=== 上游 apply 调用次数（重复后仍=1） ===
+{"apply_calls": 1}
+
+=== 6 路并发投递同一岗位 job_id=888 ===
+{
+  "status_codes": [
+    409,
+    409,
+    409,
+    409,
+    409,
+    200
+  ],
+  "responses": [
+    {
+      "detail": "该岗位的投递请求正在处理中，请勿重复提交。"
+    },
+    {
+      "detail": "该岗位的投递请求正在处理中，请勿重复提交。"
+    },
+    {
+      "detail": "该岗位的投递请求正在处理中，请勿重复提交。"
+    },
+    {
+      "detail": "该岗位的投递请求正在处理中，请勿重复提交。"
+    },
+    {
+      "detail": "该岗位的投递请求正在处理中，请勿重复提交。"
+    },
+    {
+      "ok": true,
+      "duplicate": false,
+      "request_id": "fd32b441f727",
+      "data": {
+        "success": true,
+        "data": {
+          "applyId": 90001,
+          "status": "submitted"
+        }
+      }
+    }
+  ],
+  "mock_apply_calls": 1
+}
+
+=== 并发结束后再次投递（命中成功记录） ===
+HTTP 200
+{
+  "ok": true,
+  "duplicate": true,
+  "request_id": "fd32b441f727",
+  "data": {
+    "success": true,
+    "data": {
+      "applyId": 90001,
+      "status": "submitted"
+    }
+  }
+}
+
+=== 上游 apply 总调用次数（并发+重复共 1 次） ===
+{"apply_calls": 1}
+
+=== 审计日志 liepin_apply 摘录 ===
+{"ts": "2026-12-15T01:22:56.184+00:00", "event": "liepin_apply", "request_id": "fcc7ee696676", "session_id": "ha-session", "job_id": 777, "job_kind": "2", "result": "duplicate", "duplicate": true}
+{"ts": "2026-12-15T01:22:56.329+00:00", "event": "liepin_apply", "request_id": "fd32b441f727", "session_id": "ha-session", "job_id": 888, "job_kind": "2", "result": "in_progress", "duplicate": true}
+{"ts": "2026-12-15T01:22:56.338+00:00", "event": "liepin_apply", "request_id": "fd32b441f727", "session_id": "ha-session", "job_id": 888, "job_kind": "2", "result": "in_progress", "duplicate": true}
+{"ts": "2026-12-15T01:22:56.345+00:00", "event": "liepin_apply", "request_id": "fd32b441f727", "session_id": "ha-session", "job_id": 888, "job_kind": "2", "result": "in_progress", "duplicate": true}
+{"ts": "2026-12-15T01:22:56.352+00:00", "event": "liepin_apply", "request_id": "fd32b441f727", "session_id": "ha-session", "job_id": 888, "job_kind": "2", "result": "in_progress", "duplicate": true}
+{"ts": "2026-12-15T01:22:56.361+00:00", "event": "liepin_apply", "request_id": "fd32b441f727", "session_id": "ha-session", "job_id": 888, "job_kind": "2", "result": "in_progress", "duplicate": true}
+{"ts": "2026-12-15T01:22:56.781+00:00", "event": "liepin_apply", "request_id": "fd32b441f727", "session_id": "ha-session", "job_id": 888, "job_kind": "2", "result": "success", "duplicate": false, "duration_ms": 485.5}
+{"ts": "2026-12-15T01:22:56.839+00:00", "event": "liepin_apply", "request_id": "fd32b441f727", "session_id": "ha-session", "job_id": 888, "job_kind": "2", "result": "duplicate", "duplicate": true}

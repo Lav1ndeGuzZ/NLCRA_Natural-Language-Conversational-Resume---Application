@@ -1,0 +1,111 @@
+# tag=E13-ha-cache-stale
+# timestamp=2026-12-15 09:22:55
+# scenario=结果缓存与降级：搜索结果按查询条件缓存（TTL 1s）；缓存过期后上游故障时回退到陈旧缓存并标记 degraded=true/stale=true，同时记录降级审计
+
+=== 首次查询 POST /api/liepin/jobs/search ===
+HTTP 200
+{
+  "ok": true,
+  "data": [
+    {
+      "jobId": 1001,
+      "jobKind": "2",
+      "title": "Java 后端开发工程师",
+      "company": "测试公司",
+      "city": "杭州",
+      "salary": "15-20K"
+    }
+  ],
+  "pages": 1,
+  "total": 1,
+  "cached": false,
+  "degraded": false,
+  "stale": false
+}
+
+=== 上游调用次数（首次=1） ===
+{"search_calls": 1}
+
+=== 缓存期内再次查询（命中缓存） ===
+HTTP 200
+{
+  "ok": true,
+  "data": [
+    {
+      "jobId": 1001,
+      "jobKind": "2",
+      "title": "Java 后端开发工程师",
+      "company": "测试公司",
+      "city": "杭州",
+      "salary": "15-20K"
+    }
+  ],
+  "pages": 1,
+  "total": 1,
+  "cached": true,
+  "degraded": false,
+  "stale": false
+}
+
+=== 上游调用次数（缓存命中后仍=1） ===
+{"search_calls": 1}
+
+=== 缓存过期且上游 500 时查询（返回陈旧缓存并降级） ===
+HTTP 200
+{
+  "ok": true,
+  "data": [
+    {
+      "jobId": 1001,
+      "jobKind": "2",
+      "title": "Java 后端开发工程师",
+      "company": "测试公司",
+      "city": "杭州",
+      "salary": "15-20K"
+    }
+  ],
+  "pages": 1,
+  "total": 1,
+  "cached": true,
+  "degraded": true,
+  "stale": true
+}
+
+=== 降级阶段上游尝试次数（3 次退避后回退缓存） ===
+{"search_calls": 3}
+
+=== 相关审计摘录 ===
+{"ts": "2026-12-15T01:22:53.403+00:00", "event": "upstream_call", "request_id": "e11c650b9176", "upstream": "liepin", "method": "POST", "path": "/mcp/search-job", "attempt": 1, "outcome": "http_retryable", "upstream_status": 500, "duration_ms": 27.2, "token": "***7890"}
+{"ts": "2026-12-15T01:22:53.541+00:00", "event": "upstream_call", "request_id": "e11c650b9176", "upstream": "liepin", "method": "POST", "path": "/mcp/search-job", "attempt": 2, "outcome": "http_retryable", "upstream_status": 500, "duration_ms": 27.0, "token": "***7890"}
+{"ts": "2026-12-15T01:22:53.790+00:00", "event": "upstream_call", "request_id": "e11c650b9176", "upstream": "liepin", "method": "POST", "path": "/mcp/search-job", "attempt": 3, "outcome": "http_retryable", "upstream_status": 500, "duration_ms": 29.2, "token": "***7890"}
+{"ts": "2026-12-15T01:22:53.791+00:00", "event": "liepin_cache_stale", "cache_key": "***4b0f", "path": "/mcp/search-job"}
+
+=== 上游恢复探针（闭合熔断器） ===
+HTTP 200
+{
+  "ok": true,
+  "data": [
+    {
+      "jobId": 1001,
+      "jobKind": "2",
+      "title": "Java 后端开发工程师",
+      "company": "测试公司",
+      "city": "杭州",
+      "salary": "15-20K"
+    }
+  ],
+  "pages": 1,
+  "total": 1,
+  "cached": false,
+  "degraded": false,
+  "stale": false
+}
+
+=== GET /api/ops/status（缓存统计） ===
+{
+  "entries": 4,
+  "hits": 1,
+  "misses": 8,
+  "stale_hits": 1,
+  "max_entries": 200
+}

@@ -1,0 +1,68 @@
+# tag=E15-ha-concurrency
+# timestamp=2026-12-15 09:22:58
+# scenario=并发与资源隔离：30 路并发写入投递记录全部成功且无锁错误（SQLite WAL + busy_timeout + BEGIN IMMEDIATE）；12 路并发查询受并发上限（4）约束，上游最大并发不超过 4
+
+=== 30 路并发 POST /api/applications ===
+{
+  "status_counts": {
+    "200": 30
+  }
+}
+
+=== 并发写入后 GET /api/applications ===
+HTTP 200
+{
+  "ok": true,
+  "data": [
+    {
+      "id": 30,
+      "job_id": 5000,
+      "job_kind": "2",
+      "title": "并发岗位0",
+      "company": "并发测试公司",
+      "city": "",
+      "salary": "",
+      "status": "submitted",
+      "note": "",
+      "source": "liepin",
+      "contact_email": "",
+      "jd_url": "",
+      "status_source": "manual",
+      "last_reply_at": "",
+      "email_subject": "",
+      "email_sent_at": "",
+      "created_at": "2026-12-15T01:22:57+00:00"
+    },
+    {
+      "id": 29,
+      "job_id": 5029,
+      "job_kind": "2",
+      "title": "并发岗位29",
+      "company": "并发测试公司",
+      "city": "",
+      "salary": "",
+      "status": "submitted",
+      "note": "",
+      "source": "liepin",
+      "contact_email": "",
+      "jd_url": "",
+      "status_source": "manual",
+      "last_reply_at": "",
+      "email_subject": "",
+      "email_sent_at": "",
+      "created_at": "2026-12-15T01:2
+... (truncated)
+
+=== 12 路并发 POST /api/liepin/jobs/search ===
+{
+  "status_counts": {
+    "200": 12
+  },
+  "mock_upstream_stats": {
+    "search_calls": 12,
+    "apply_calls": 0,
+    "resume_calls": 0,
+    "inflight": 0,
+    "max_inflight": 4
+  }
+}

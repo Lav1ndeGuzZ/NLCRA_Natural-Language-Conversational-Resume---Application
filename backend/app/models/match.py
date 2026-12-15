@@ -44,6 +44,7 @@ class MatchResponse(_Model):
     results: list[JobMatch] = Field(default_factory=list)
     model: str = "rule"
     demo: bool = False
+    degraded_reason: str = ""
 
 
 class _RawMatches(_Model):

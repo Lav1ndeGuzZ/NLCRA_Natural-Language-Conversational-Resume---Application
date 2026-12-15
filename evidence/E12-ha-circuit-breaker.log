@@ -1,0 +1,116 @@
+# tag=E12-ha-circuit-breaker
+# timestamp=2026-12-15 09:22:52
+# scenario=熔断保护：上游连续失败达到阈值（3 次）后熔断器打开，后续请求直接快速失败且不再打到上游；冷却 1.5s 后进入半开探测，探测成功自动闭合恢复
+
+=== POST /api/liepin/jobs/search (上游持续 500) ===
+HTTP 502
+{
+  "detail": "猎聘接口暂时异常（500），请稍后重试。"
+}
+
+=== 首轮上游实际调用次数（3 次尝试） ===
+{
+  "search_calls": 3
+}
+
+=== GET /api/ops/status（熔断器状态=open） ===
+{
+  "breakers": {
+    "liepin": "open"
+  },
+  "cache": {
+    "entries": 1,
+    "hits": 0,
+    "misses": 3,
+    "stale_hits": 0,
+    "max_entries": 200
+  },
+  "audit_recent": [
+    {
+      "ts": "2026-12-15T01:22:49.641+00:00",
+      "event": "upstream_call",
+      "request_id": "b324d7dc1771",
+      "upstream": "liepin",
+      "method": "POST",
+      "path": "/mcp/search-job",
+      "attempt": 1,
+      "outcome": "http_retryable",
+      "upstream_status": 500,
+      "duration_ms": 30.3,
+      "token": "***7890"
+    },
+    {
+      "ts": "2026-12-15T01:22:49.814+00:00",
+      "event": "upstream_call",
+      "request_id": "b324d7dc1771",
+      "upstream": "liepin",
+      "method": "POST",
+      "path": "/mcp/search-job",
+      "attempt": 2,
+      "outcome": "http_retryable",
+      "upstream_status": 500,
+      "duration_ms": 38.4,
+      "token": "***7890"
+    },
+    {
+      "ts": "2026-12-15T01:22:50.086+00:00",
+      "event": "upstream_call",
+      "request_id": "b324d7dc1771",
+      "upstream": "liepin",
+      "method": "POST",
+      "path": "/mcp/search-job",
+      "attempt": 3,
+      "outcome": "http_retryable",
+      "upstream_status": 500,
+      "duration_ms": 28.7,
+      "token": "***7890"
+    }
+  ]
+}
+
+=== POST /api/liepin/jobs/search (熔断期间请求) ===
+HTTP 503
+{
+  "detail": "猎聘接口暂时不可用（已触发熔断保护），请稍后重试。"
+}
+
+=== 熔断期间上游调用次数（0，未打到上游） ===
+{
+  "search_calls": 0
+}
+
+=== 审计日志 circuit_open 摘录 ===
+{"ts": "2026-12-15T01:22:50.183+00:00", "event": "upstream_call", "request_id": "00a8ce36558f", "upstream": "liepin", "method": "POST", "path": "/mcp/search-job", "attempt": 1, "outcome": "circuit_open", "upstream_status": 0, "duration_ms": 0}
+
+=== 等待 1.7s 后上游恢复：POST /api/liepin/jobs/search（半开探测成功） ===
+HTTP 200
+{
+  "ok": true,
+  "data": [
+    {
+      "jobId": 1001,
+      "jobKind": "2",
+      "title": "Java 后端开发工程师",
+      "company": "测试公司",
+      "city": "杭州",
+      "salary": "15-20K"
+    }
+  ],
+  "pages": 1,
+  "total": 1,
+  "cached": false,
+  "degraded": false,
+  "stale": false
+}
+
+=== 恢复阶段上游调用次数（1） ===
+{
+  "search_calls": 1
+}
+
+=== GET /api/ops/status（熔断器恢复 closed） ===
+{
+  "breakers": {
+    "liepin": "closed"
+  }
+}
