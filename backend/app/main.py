@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import applications, demo, email, health, liepin, llm, match, official, reminders, resume
+from app.api import agent, applications, demo, email, health, liepin, llm, match, official, reminders, resume
 from app.config import get_settings
 from app.db import init_db
 
@@ -35,7 +35,7 @@ app.add_middleware(
     allow_origins=settings.cors_origin_list,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "x-user-token", "x-access-code", "x-session-id", "x-qq-email", "x-qq-auth-code", "x-deepseek-key"],
+    allow_headers=["Content-Type", "x-user-token", "x-access-code", "x-session-id", "x-qq-email", "x-qq-auth-code", "x-deepseek-key", "x-agent-token"],
 )
 
 app.include_router(health.router)
@@ -48,6 +48,7 @@ app.include_router(resume.router)
 app.include_router(email.router)
 app.include_router(official.router)
 app.include_router(reminders.router)
+app.include_router(agent.router)
 
 
 @app.get("/")

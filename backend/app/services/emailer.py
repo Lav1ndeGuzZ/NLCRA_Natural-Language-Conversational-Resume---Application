@@ -75,6 +75,11 @@ def compose_application_email(
     title = _clean(job.get("title")) or _clean(job.get("job_name")) or "目标岗位"
     company = _clean(job.get("company")) or "贵公司"
     source = _clean(job.get("source"))
+    source_label = {
+        "liepin": "猎聘", "zhaopin": "智联招聘", "boss": "BOSS直聘", "51job": "前程无忧",
+        "lagou": "拉勾", "shixiseng": "实习僧", "yingjiesheng": "应届生", "nowcoder": "牛客",
+        "campus": "高校就业网", "official": "贵公司官网", "demo": "演示渠道",
+    }.get(source, "招聘渠道")
     jd_url = _clean(job.get("url")) or _clean(job.get("jd_url"))
 
     matched = [str(item) for item in (match or {}).get("matched") or [] if str(item).strip()]
@@ -95,7 +100,7 @@ def compose_application_email(
 
     subject = f"应聘{title}｜{name}｜简历与岗位匹配说明"
     greeting = f"尊敬的{company}招聘负责人："
-    intro = f"您好！我是{name}，从{'猎聘' if source == 'liepin' else '贵公司官网'}看到「{title}」岗位，现附上简历，申请该职位。"
+    intro = f"您好！我是{name}，从{source_label}看到「{title}」岗位，现附上简历，申请该职位。"
     if city:
         intro += f"我目前所在地为{city}，可配合岗位安排。"
 
@@ -153,7 +158,7 @@ def send_qq_email(
     to = to.strip().replace("\r", "").replace("\n", "")
     subject = subject.replace("\r", " ").replace("\n", " ").strip()
     if not account or not auth_code:
-        raise EmailNotConfigured("请先在「投递中心」填写 QQ 邮箱和 SMTP 授权码。")
+        raise EmailNotConfigured("请先在「连接配置」填写 QQ 邮箱和 SMTP 授权码。")
     if not EMAIL_RE.fullmatch(to):
         raise EmailError("收件邮箱格式不正确。")
     if not account or "@" not in account:
@@ -266,7 +271,7 @@ def sync_qq_replies(
     account = account.strip()
     auth_code = auth_code.strip()
     if not account or not auth_code:
-        raise EmailNotConfigured("请先在「投递中心」填写 QQ 邮箱和 IMAP 授权码。")
+        raise EmailNotConfigured("请先在「连接配置」填写 QQ 邮箱和 IMAP 授权码。")
 
     since = (datetime.now() - timedelta(days=max(1, min(days, 120)))).strftime("%d-%b-%Y")
     applications = list_applications(session_id)
@@ -361,8 +366,9 @@ def record_email_application(
     """Create/update the local application row after an email is sent."""
     payload = dict(job)
     payload.setdefault("job_kind", "email")
-    payload.setdefault("source", "email")
+    payload["source"] = str(payload.get("source") or "").strip() or "email"
     payload["contact_email"] = to
+    payload["jd_url"] = str(payload.get("jd_url") or payload.get("url") or "").strip()
     payload["email_subject"] = subject
     payload["email_sent_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     payload.setdefault("status", "submitted")

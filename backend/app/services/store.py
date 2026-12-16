@@ -283,13 +283,16 @@ def save_official_jobs(session_id: str, jobs: list[dict[str, Any]]) -> list[dict
             conn.execute(
                 """
                 INSERT INTO official_jobs
-                    (session_id, company, title, city, salary, url, contact_email, description, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (session_id, company, title, city, salary, url, contact_email, description,
+                     source, email_source, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (session_id, url, title) DO UPDATE SET
                     company = excluded.company,
                     city = excluded.city,
                     salary = excluded.salary,
                     contact_email = CASE WHEN excluded.contact_email != '' THEN excluded.contact_email ELSE official_jobs.contact_email END,
+                    email_source = CASE WHEN excluded.email_source != '' THEN excluded.email_source ELSE official_jobs.email_source END,
+                    source = CASE WHEN excluded.source != '' THEN excluded.source ELSE official_jobs.source END,
                     description = excluded.description
                 """,
                 (
@@ -301,12 +304,15 @@ def save_official_jobs(session_id: str, jobs: list[dict[str, Any]]) -> list[dict
                     str(job.get("url") or ""),
                     str(job.get("email") or job.get("contact_email") or ""),
                     str(job.get("description") or ""),
+                    str(job.get("source") or "official"),
+                    str(job.get("email_source") or ""),
                     created_at,
                 ),
             )
             row = conn.execute(
                 """
-                SELECT id, company, title, city, salary, url, contact_email, description, created_at
+                SELECT id, company, title, city, salary, url, contact_email, description,
+                       source, email_source, created_at
                 FROM official_jobs
                 WHERE session_id = ? AND url = ? AND title = ?
                 """,
@@ -323,7 +329,8 @@ def list_official_jobs(session_id: str, limit: int = 100) -> list[dict[str, Any]
     with connect() as conn:
         rows = conn.execute(
             """
-            SELECT id, company, title, city, salary, url, contact_email, description, created_at
+            SELECT id, company, title, city, salary, url, contact_email, description,
+                   source, email_source, created_at
             FROM official_jobs WHERE session_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
             """,
             (session_id, limit),

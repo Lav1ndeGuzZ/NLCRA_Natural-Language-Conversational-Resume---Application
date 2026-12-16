@@ -1,0 +1,44 @@
+# tag=E19-c1-email-channel
+# timestamp=2026-12-16 20:00:34
+# 说明：多来源岗位采集（mock 上游页面）+ JD 邮箱提取 + 邮箱渠道投递与回信关联验证。
+
+=== 1. 来源识别 detect_source ===
+https://www.zhaopin.com/job/12345 -> zhaopin
+https://www.zhipin.com/job_detail/abc.html -> boss
+https://jobs.51job.com/hangzhou/123.html -> 51job
+https://careers.bytedance.com/jobs/1 -> official
+https://job.hzcu.edu.cn/campus/123 -> campus
+
+=== 2. 上下文优先的投递邮箱提取 extract_contact_email ===
+含噪音邮箱文本 -> hr@sample-tech.com（来源 content）
+普通联系邮箱文本 -> zhaopin_hr@163.com（来源 content）
+
+=== 3. 粘贴 JD 文本导入 POST /api/official/import-text ===
+HTTP 200 title=Java 后端开发工程师 company=杭州某某科技 city=杭州 salary=15-25K email=zhaopin_hr@163.com email_source=content source=boss
+
+=== 4. 多来源批量采集 POST /api/official/crawl-batch ===
+HTTP 200 total=3 sources=['official', 'zhaopin'] errors=1
+  [zhaopin] Python 数据开发 | 智联示例公司 | 上海 | email=data-hr@example-company.cn (content)
+  [zhaopin] 后端开发工程师 | 智联示例公司 | 杭州 | email=未识别 (-)
+  [official] Java 开发（校招） | 官网示例公司 | 南京 | email=campus@example-company.cn (content)
+  ERROR https://www.zhipin.com/job_detail/abc.html -> 目标站点返回 403（风控），请改用粘贴 JD 文本导入
+
+=== 5. 岗位列表带来源字段 GET /api/official/jobs ===
+#4 [official] Java 开发（校招） | email=campus@example-company.cn | email_source=content
+#3 [zhaopin] 后端开发工程师 | email= | email_source=
+#2 [zhaopin] Python 数据开发 | email=data-hr@example-company.cn | email_source=content
+#1 [boss] Java 后端开发工程师 | email=zhaopin_hr@163.com | email_source=content
+
+=== 6. 邮件渠道投递 POST /api/email/send（打桩 SMTP）并记录岗位来源 ===
+HTTP 200 to=data-hr@example-company.cn subject=应聘Python数据开发｜张三 application_id=1
+投递记录：id=1 source=zhaopin contact_email=data-hr@example-company.cn jd_url=https://www.zhaopin.com/job/12345/1
+
+=== 7. 邮件正文按来源平台生成开头 ===
+subject=应聘Python 数据开发｜张三｜简历与岗位匹配说明
+intro=您好！我是张三，从智联招聘看到「Python 数据开发」岗位，现附上简历，申请该职位。我目前所在地为上海，可配合岗位安排。
+
+=== 8. 回信关联：按 contact_email 命中投递记录 ===
+发件人 data-hr@example-company.cn -> 命中投递 #1（Python 数据开发）
+发件人 unknown@other.cn，正文含公司与岗位名 -> 命中投递 #1（Python 数据开发）
+
+结论：多来源采集统一入库并标注来源；优先从职位上下文提取投递邮箱；邮件投递记录保留平台来源、联系邮箱与岗位链接；回信可按邮箱或公司+岗位关联到对应投递记录。

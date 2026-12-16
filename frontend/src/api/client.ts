@@ -13,6 +13,8 @@ import type {
   CompanySite,
   OfficialJob,
   Reminder,
+  AgentDevice,
+  AgentTask,
   ResumeAnalysis,
   ResumeGap,
   ResumeTemplate,
@@ -457,6 +459,79 @@ export function crawlOfficialJobs(payload: {
 
 export function listOfficialJobs(): Promise<{ ok: boolean; data: OfficialJob[]; total: number }> {
   return request<{ ok: boolean; data: OfficialJob[]; total: number }>("/api/official/jobs");
+}
+
+export type CrawlErrorItem = { url: string; source?: string; error: string };
+
+export function crawlBatchOfficial(payload: {
+  urls: string[];
+  keyword?: string;
+  company?: string;
+  max_jobs?: number;
+}): Promise<{ ok: boolean; data: OfficialJob[]; total: number; sources: string[]; errors: CrawlErrorItem[] }> {
+  return request<{ ok: boolean; data: OfficialJob[]; total: number; sources: string[]; errors: CrawlErrorItem[] }>(
+    "/api/official/crawl-batch",
+    { method: "POST", body: payload as unknown as BodyInit },
+  );
+}
+
+export function importOfficialText(payload: {
+  text: string;
+  title?: string;
+  company?: string;
+  url?: string;
+  source?: string;
+}): Promise<{ ok: boolean; data: OfficialJob; total: number }> {
+  return request<{ ok: boolean; data: OfficialJob; total: number }>("/api/official/import-text", {
+    method: "POST",
+    body: payload as unknown as BodyInit,
+  });
+}
+
+export function startAgentPairing(): Promise<{ ok: boolean; data: { code: string; expires_at: string; expires_in: number } }> {
+  return request<{ ok: boolean; data: { code: string; expires_at: string; expires_in: number } }>(
+    "/api/agent/pair/start",
+    { method: "POST", body: {} as unknown as BodyInit },
+  );
+}
+
+export function listAgentDevices(): Promise<{ ok: boolean; data: AgentDevice[]; total: number }> {
+  return request<{ ok: boolean; data: AgentDevice[]; total: number }>("/api/agent/devices");
+}
+
+export function revokeAgentDevice(deviceId: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(`/api/agent/devices/${encodeURIComponent(deviceId)}`, { method: "DELETE" });
+}
+
+export function createAgentTasks(payload: {
+  platform: string;
+  action: "apply" | "search";
+  keyword?: string;
+  city?: string;
+  jobs?: { url?: string; title?: string; company?: string }[];
+  idempotency_key?: string;
+}): Promise<{ ok: boolean; data: AgentTask[]; skipped: AgentTask[]; stats: Record<string, number> }> {
+  return request<{ ok: boolean; data: AgentTask[]; skipped: AgentTask[]; stats: Record<string, number> }>(
+    "/api/agent/tasks",
+    { method: "POST", body: payload as unknown as BodyInit },
+  );
+}
+
+export function listAgentTasks(): Promise<{ ok: boolean; data: AgentTask[]; total: number; stats: Record<string, number> }> {
+  return request<{ ok: boolean; data: AgentTask[]; total: number; stats: Record<string, number> }>("/api/agent/tasks");
+}
+
+export function cancelAgentTask(taskId: number): Promise<{ ok: boolean; data: AgentTask; stats: Record<string, number> }> {
+  return request<{ ok: boolean; data: AgentTask; stats: Record<string, number> }>(
+    `/api/agent/tasks/${taskId}/cancel`,
+    { method: "POST", body: {} as unknown as BodyInit },
+  );
+}
+
+export function agentScreenshotUrl(taskId: number): string {
+  const sessionId = useSessionStore.getState().sessionId;
+  const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+  return `${API_BASE}/api/agent/tasks/${taskId}/screenshot${query}`;
 }
 
 export function getReminders(): Promise<{ ok: boolean; data: Reminder[]; total: number }> {

@@ -23,12 +23,14 @@ import {
 } from "antd";
 import { Link, useLocation } from "react-router-dom";
 import {
+  crawlBatchOfficial,
   crawlOfficialJobs,
   discoverCompanySites,
   draftEmail,
   getDemoResume,
   getReminders,
   getSavedResume,
+  importOfficialText,
   listEmailReplies,
   listOfficialJobs,
   markRepliesRead,
@@ -49,6 +51,23 @@ type IncomingJob = {
   url?: string;
   source?: string;
 };
+
+const SOURCE_LABEL: Record<string, string> = {
+  zhaopin: "智联招聘",
+  boss: "BOSS直聘",
+  "51job": "前程无忧",
+  liepin: "猎聘",
+  lagou: "拉勾",
+  shixiseng: "实习僧",
+  yingjiesheng: "应届生",
+  nowcoder: "牛客",
+  campus: "高校就业网",
+  official: "企业官网",
+  manual: "手动粘贴",
+  email: "邮件",
+};
+
+const sourceLabel = (value?: string) => SOURCE_LABEL[value ?? ""] ?? value ?? "其他";
 
 const CATEGORY_LABEL: Record<string, { text: string; color: string }> = {
   interview: { text: "面试邀请", color: "green" },
@@ -90,6 +109,13 @@ export default function Outreach() {
   const [discoverKeyword, setDiscoverKeyword] = useState("");
   const [discoverCity, setDiscoverCity] = useState("");
   const [companySites, setCompanySites] = useState<CompanySite[]>([]);
+  const [batchUrls, setBatchUrls] = useState("");
+  const [batchKeyword, setBatchKeyword] = useState("");
+  const [batchErrors, setBatchErrors] = useState<{ url: string; error: string }[]>([]);
+  const [jdText, setJdText] = useState("");
+  const [jdTitle, setJdTitle] = useState("");
+  const [jdCompany, setJdCompany] = useState("");
+  const [jdSource, setJdSource] = useState("manual");
 
   const savedQuery = useQuery({ queryKey: ["saved-resume"], queryFn: getSavedResume, staleTime: Infinity });
   const demoQuery = useQuery({ queryKey: ["demo-resume"], queryFn: getDemoResume });
@@ -196,6 +222,52 @@ export default function Outreach() {
     onError: (error: Error) => message.error(error.message || "抓取失败"),
   });
 
+  const batchMutation = useMutation({
+    mutationFn: () => {
+      const urls = batchUrls
+        .split(/\n+/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+      if (!urls.length) throw new Error("请每行粘贴一个公开职位或招聘页链接");
+      return crawlBatchOfficial({ urls, keyword: batchKeyword.trim(), max_jobs: maxJobs });
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["official-jobs"] });
+      setBatchErrors(result.errors);
+      const src = result.sources.map(sourceLabel).join("、");
+      message.success(`采集完成：${result.total} 个岗位${src ? `（来源：${src}）` : ""}`);
+      if (result.errors.length) {
+        message.warning(`${result.errors.length} 个链接抓取失败，可改用下方“粘贴 JD 文本”导入`);
+      }
+    },
+    onError: (error: Error) => message.error(error.message || "批量采集失败"),
+  });
+
+  const importMutation = useMutation({
+    mutationFn: () => {
+      const text = jdText.trim();
+      if (!text) throw new Error("请粘贴职位描述文本");
+      return importOfficialText({
+        text,
+        title: jdTitle.trim(),
+        company: jdCompany.trim(),
+        source: jdSource,
+      });
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["official-jobs"] });
+      if (result.data.email) {
+        message.success(`已导入岗位并识别到投递邮箱：${result.data.email}`);
+      } else {
+        message.warning("已导入岗位，但文本中未识别到邮箱，可手动补填");
+      }
+      setJdText("");
+      setJdTitle("");
+      setJdCompany("");
+    },
+    onError: (error: Error) => message.error(error.message || "文本导入失败"),
+  });
+
   const markReadMutation = useMutation({
     mutationFn: () => markRepliesRead(),
     onSuccess: (result) => {
@@ -227,7 +299,7 @@ export default function Outreach() {
     setJdUrl(job.url);
     setOfficialUrl(job.url);
     setJobId(job.id);
-    setJobSource("official");
+    setJobSource(job.source || "official");
     message.success("已填入邮件投递，请生成匹配说明");
   };
 
@@ -312,6 +384,71 @@ export default function Outreach() {
 
   const officialTab = (
     <div>
+      <Card size="small" title="多来源岗位采集（邮箱渠道）" style={{ marginBottom: 14 }}>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          每行一个公开链接，自动识别来源（智联 / BOSS / 前程无忧 / 猎聘 / 高校就业网 / 企业官网），并从职位描述中优先提取“简历投递邮箱”。
+        </Typography.Text>
+        <Input.TextArea
+          value={batchUrls}
+          onChange={(e) => setBatchUrls(e.target.value)}
+          autoSize={{ minRows: 3, maxRows: 6 }}
+          style={{ marginTop: 8 }}
+          placeholder={"https://www.zhaopin.com/job/xxxx\nhttps://www.zhipin.com/job_detail/xxxx\nhttps://careers.example.com/jobs/123"}
+        />
+        <Space wrap style={{ marginTop: 10 }}>
+          <Input
+            value={batchKeyword}
+            onChange={(e) => setBatchKeyword(e.target.value)}
+            placeholder="关键词（可选，官网列表页筛选）"
+            style={{ width: 220 }}
+          />
+          <InputNumber min={1} max={12} value={maxJobs} onChange={(value) => setMaxJobs(value ?? 8)} addonBefore="每个链接最多" />
+          <Button type="primary" icon={<GlobalOutlined />} loading={batchMutation.isPending} onClick={() => batchMutation.mutate()}>
+            批量采集并提取邮箱
+          </Button>
+        </Space>
+        {batchErrors.length > 0 && (
+          <Alert
+            style={{ marginTop: 10 }}
+            type="warning"
+            showIcon
+            message="部分链接抓取失败"
+            description={batchErrors.map((item) => `${item.url}：${item.error}`).join("；").slice(0, 300)}
+          />
+        )}
+        <div style={{ marginTop: 14 }}>
+          <Typography.Text strong style={{ fontSize: 13 }}>或粘贴 JD 文本导入（App 内复制的职位描述）</Typography.Text>
+          <Input.TextArea
+            value={jdText}
+            onChange={(e) => setJdText(e.target.value)}
+            autoSize={{ minRows: 3, maxRows: 8 }}
+            style={{ marginTop: 8 }}
+            placeholder="粘贴职位描述全文，包含“简历投递至 hr@xxx.com”等邮箱信息即可自动识别"
+          />
+          <Space wrap style={{ marginTop: 10 }}>
+            <Input value={jdTitle} onChange={(e) => setJdTitle(e.target.value)} placeholder="岗位名（可选）" style={{ width: 180 }} />
+            <Input value={jdCompany} onChange={(e) => setJdCompany(e.target.value)} placeholder="公司名（可选）" style={{ width: 180 }} />
+            <Select
+              value={jdSource}
+              onChange={setJdSource}
+              style={{ width: 150 }}
+              options={[
+                { value: "manual", label: "手动粘贴" },
+                { value: "zhaopin", label: "智联招聘" },
+                { value: "boss", label: "BOSS直聘" },
+                { value: "51job", label: "前程无忧" },
+                { value: "liepin", label: "猎聘" },
+                { value: "campus", label: "高校就业网" },
+                { value: "official", label: "企业官网" },
+              ]}
+            />
+            <Button icon={<MailOutlined />} loading={importMutation.isPending} onClick={() => importMutation.mutate()}>
+              导入并提取邮箱
+            </Button>
+          </Space>
+        </div>
+      </Card>
+
       <Card
         size="small"
         title="按求职意向找企业官网"
@@ -412,16 +549,18 @@ export default function Outreach() {
               key={job.id}
               size="small"
               title={job.title || "未命名职位"}
-              extra={<Tag>{job.company || "官网"}</Tag>}
+              extra={<Tag color="blue">{sourceLabel(job.source)}</Tag>}
             >
               <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-                {job.city || "地点未知"} · {job.salary || "薪资面议"}
+                {job.company || "未知公司"} · {job.city || "地点未知"} · {job.salary || "薪资面议"}
               </Typography.Paragraph>
               <Typography.Paragraph ellipsis={{ rows: 3 }} style={{ fontSize: 12 }}>
                 {job.description || "暂无职位描述"}
               </Typography.Paragraph>
               <Space wrap>
-                <Tag color={job.email ? "green" : "gold"}>{job.email || "未找到邮箱"}</Tag>
+                <Tag color={job.email ? "green" : "gold"}>
+                  {job.email ? `${job.email}${job.email_source === "content" ? "（正文识别）" : ""}` : "未找到邮箱"}
+                </Tag>
                 <Button size="small" onClick={() => pickOfficialJob(job)}>填入邮件投递</Button>
                 {job.url && <Button size="small" href={job.url} target="_blank">打开职位页</Button>}
               </Space>
@@ -487,7 +626,7 @@ export default function Outreach() {
       <div className="page-head">
         <div>
           <h2>投递中心</h2>
-          <p>QQ 邮箱自动发信、官网招聘邮箱抓取、回信解析与投递状态闭环。</p>
+          <p>多来源岗位采集与邮箱提取、QQ 邮箱自动发信、回信解析与投递状态闭环。</p>
         </div>
         <Space wrap>
           <Tag color={qqEmail ? "green" : "default"}>{qqEmail ? "QQ 已配置" : "QQ 未配置"}</Tag>

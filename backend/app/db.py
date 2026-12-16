@@ -81,6 +81,52 @@ CREATE TABLE IF NOT EXISTS official_jobs (
 
 CREATE INDEX IF NOT EXISTS idx_official_session ON official_jobs (session_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS agent_devices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id TEXT NOT NULL UNIQUE,
+    session_id TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    platform TEXT NOT NULL DEFAULT '',
+    token_hash TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    last_seen TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_pair_codes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    device_id TEXT NOT NULL DEFAULT '',
+    platform TEXT NOT NULL DEFAULT 'zhaopin',
+    action TEXT NOT NULL DEFAULT 'apply',
+    job_url TEXT NOT NULL DEFAULT '',
+    job_title TEXT NOT NULL DEFAULT '',
+    company TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL DEFAULT '{}',
+    idempotency_key TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    message TEXT NOT NULL DEFAULT '',
+    result TEXT NOT NULL DEFAULT '',
+    screenshot TEXT NOT NULL DEFAULT '',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    claimed_at TEXT NOT NULL DEFAULT '',
+    finished_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_tasks_session ON agent_tasks (session_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_tasks_idem ON agent_tasks (session_id, idempotency_key) WHERE idempotency_key != '';
+
 CREATE TABLE IF NOT EXISTS liepin_applies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL,
@@ -105,6 +151,10 @@ APPLICATION_MIGRATIONS = {
     "last_reply_at": "TEXT NOT NULL DEFAULT ''",
     "email_subject": "TEXT NOT NULL DEFAULT ''",
     "email_sent_at": "TEXT NOT NULL DEFAULT ''",
+}
+OFFICIAL_MIGRATIONS = {
+    "source": "TEXT NOT NULL DEFAULT 'official'",
+    "email_source": "TEXT NOT NULL DEFAULT ''",
 }
 REPLY_MIGRATIONS = {
     "is_read": "INTEGER NOT NULL DEFAULT 0",
@@ -151,6 +201,7 @@ def init_db() -> None:
                 _ensure_columns(conn, "applications", APPLICATION_MIGRATIONS)
                 _ensure_columns(conn, "resume", RESUME_MIGRATIONS)
                 _ensure_columns(conn, "email_replies", REPLY_MIGRATIONS)
+                _ensure_columns(conn, "official_jobs", OFFICIAL_MIGRATIONS)
             return
         except sqlite3.OperationalError as exc:
             last_error = exc

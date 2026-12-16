@@ -141,8 +141,38 @@ export type OfficialJob = {
   salary: string;
   url: string;
   email: string;
+  email_source?: string;
+  source?: string;
   description: string;
   created_at: string;
+};
+
+export type AgentDevice = {
+  device_id: string;
+  name: string;
+  platform: string;
+  status: string;
+  online: boolean;
+  last_seen: string;
+  created_at: string;
+};
+
+export type AgentTask = {
+  id: number;
+  platform: string;
+  action: string;
+  job_url: string;
+  job_title: string;
+  company: string;
+  payload: Record<string, unknown>;
+  status: string;
+  message: string;
+  result: string;
+  screenshot: string;
+  created_at: string;
+  updated_at: string;
+  claimed_at: string;
+  finished_at: string;
 };
 
 export type EmailReply = {

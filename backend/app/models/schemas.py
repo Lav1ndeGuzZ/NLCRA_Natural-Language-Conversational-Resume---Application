@@ -75,6 +75,21 @@ class OfficialCrawlRequest(BaseModel):
     max_jobs: int = Field(default=8, ge=1, le=12)
 
 
+class OfficialCrawlBatchRequest(BaseModel):
+    urls: list[str] = Field(default_factory=list, max_length=10)
+    keyword: str = ""
+    company: str = ""
+    max_jobs: int = Field(default=6, ge=1, le=12)
+
+
+class OfficialImportTextRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=20000)
+    title: str = ""
+    company: str = ""
+    url: str = ""
+    source: str = ""
+
+
 class OfficialDiscoverRequest(BaseModel):
     keyword: str = ""
     city: str = ""

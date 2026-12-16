@@ -18,6 +18,35 @@ CITY_WORDS = (
     "重庆", "天津", "长沙", "郑州", "合肥", "厦门", "青岛", "宁波", "无锡", "东莞",
 )
 SALARY_RE = re.compile(r"\d{1,3}\s*[-–—~至]\s*\d{1,3}\s*[kK万]|面议")
+EMAIL_CONTEXT_RE = re.compile(
+    r"(?:简历[^\n@]{0,8}(?:投递|发送)|投递简历|发送简历|投递邮箱|招聘邮箱|联系邮箱|简历邮箱|邮箱|email|mail)"
+    r"[^A-Za-z0-9@\n]{0,12}([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})",
+    re.IGNORECASE,
+)
+EMAIL_REVERSE_RE = re.compile(
+    r"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})"
+    r"[^\n]{0,16}(?:投递|发送|简历|招聘|联系|email|mail)",
+    re.IGNORECASE,
+)
+EMAIL_NOISE = (
+    "example.", "example@", "sentry", "w3.org", "noreply", "no-reply", "donotreply",
+    "privacy@", "abuse@", "postmaster@", "webmaster@", "support@", "test@", ".png", ".jpg",
+)
+SOURCE_DOMAINS = (
+    ("zhaopin.com", "zhaopin"),
+    ("zhipin.com", "boss"),
+    ("51job.com", "51job"),
+    ("liepin.com", "liepin"),
+    ("lagou.com", "lagou"),
+    ("shixiseng.com", "shixiseng"),
+    ("yingjiesheng.com", "yingjiesheng"),
+    ("nowcoder.com", "nowcoder"),
+)
+SOURCE_LABELS = {
+    "zhaopin": "智联招聘", "boss": "BOSS直聘", "51job": "前程无忧", "liepin": "猎聘",
+    "lagou": "拉勾", "shixiseng": "实习僧", "yingjiesheng": "应届生", "nowcoder": "牛客",
+    "campus": "高校就业网", "official": "企业官网", "manual": "手动粘贴", "email": "邮件",
+}
 BAD_ANCHORS = {
     "skip to content", "close", "menu", "search", "login", "home", "jobs", "careers",
     "all jobs", "view all", "read more", "learn more", "apply", "back", "next", "previous",
@@ -79,6 +108,37 @@ class _PageParser(HTMLParser):
     @property
     def text(self) -> str:
         return re.sub(r"\s+", " ", " ".join(self.text_parts)).strip()
+
+
+def detect_source(url: str) -> str:
+    host = (urlparse(url).hostname or "").lower() if url else ""
+    if not host:
+        return "manual"
+    for suffix, key in SOURCE_DOMAINS:
+        if host == suffix or host.endswith("." + suffix):
+            return key
+    if host.endswith("edu.cn") or "job." in host or "career." in host:
+        return "campus"
+    return "official"
+
+
+def _is_noise_email(email: str) -> bool:
+    lowered = email.lower()
+    return any(marker in lowered for marker in EMAIL_NOISE)
+
+
+def extract_contact_email(*texts: str) -> tuple[str, str]:
+    """Pick the recruiting email: context-anchored match first, then first clean email."""
+    merged = "\n".join(t for t in texts if t)
+    for pattern in (EMAIL_CONTEXT_RE, EMAIL_REVERSE_RE):
+        for match in pattern.finditer(merged):
+            email = match.group(1)
+            if not _is_noise_email(email):
+                return email, "content"
+    for email in EMAIL_RE.findall(merged):
+        if not _is_noise_email(email):
+            return email, "page"
+    return "", ""
 
 
 def _is_public_url(url: str) -> bool:
@@ -172,7 +232,8 @@ async def crawl_company_site(
             listing = _PageParser()
             listing.feed(html)
             page_text = listing.text
-            page_emails = EMAIL_RE.findall(html)
+            page_email, page_email_src = extract_contact_email(page_text, html)
+            source = detect_source(str(response.url))
             company_name = company.strip() or listing.title.split("-")[0].strip() or urlparse(url).hostname or ""
             links = _candidate_links(str(response.url), listing.links, keyword)
             if not links:
@@ -185,7 +246,9 @@ async def crawl_company_site(
                             "city": _pick_city(page_text),
                             "salary": _pick_salary(page_text),
                             "url": str(response.url),
-                            "email": page_emails[0] if page_emails else "",
+                            "email": page_email,
+                            "email_source": page_email_src,
+                            "source": source,
                             "description": page_text[:1200],
                         }
                     ]
@@ -199,7 +262,9 @@ async def crawl_company_site(
                     detail = _PageParser()
                     detail.feed(detail_response.text)
                     detail_text = detail.text
-                    emails = EMAIL_RE.findall(detail_response.text) or page_emails
+                    detail_email, detail_email_src = extract_contact_email(detail_text, detail_response.text)
+                    if not detail_email:
+                        detail_email, detail_email_src = page_email, page_email_src
                     title = detail.title or anchor_text
                     # Use the anchor when the <title> is a generic company/site title.
                     if anchor_text and (len(title) > 70 or "招聘" not in title and len(anchor_text) <= 50):
@@ -211,7 +276,9 @@ async def crawl_company_site(
                             "city": _pick_city(detail_text) or _pick_city(page_text),
                             "salary": _pick_salary(detail_text) or _pick_salary(page_text),
                             "url": str(detail_response.url),
-                            "email": emails[0] if emails else "",
+                            "email": detail_email,
+                            "email_source": detail_email_src,
+                            "source": detect_source(str(detail_response.url)),
                             "description": detail_text[:1500],
                         }
                     )
@@ -223,7 +290,9 @@ async def crawl_company_site(
                             "city": _pick_city(page_text),
                             "salary": _pick_salary(page_text),
                             "url": job_url,
-                            "email": page_emails[0] if page_emails else "",
+                            "email": page_email,
+                            "email_source": page_email_src,
+                            "source": detect_source(job_url),
                             "description": "",
                         }
                     )
@@ -231,3 +300,74 @@ async def crawl_company_site(
             return jobs
     except httpx.HTTPError as exc:
         raise CrawlError(f"官网抓取失败：{exc}") from exc
+
+
+async def crawl_multi_sources(
+    urls: list[str],
+    keyword: str = "",
+    company: str = "",
+    max_jobs_per_url: int = 6,
+) -> dict[str, Any]:
+    """Crawl public job pages from multiple channels (official / zhaopin / boss / 51job ...)."""
+    jobs: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for raw in urls:
+        url = raw.strip()
+        if not url or url in cleaned:
+            continue
+        if not url.startswith(("http://", "https://")):
+            errors.append({"url": url, "error": "链接需以 http:// 或 https:// 开头"})
+            continue
+        cleaned.append(url)
+    for url in cleaned[:10]:
+        source = detect_source(url)
+        try:
+            items = await crawl_company_site(
+                url,
+                company=company,
+                keyword=keyword,
+                max_jobs=max(1, min(max_jobs_per_url, 12)),
+            )
+        except CrawlError as exc:
+            errors.append({"url": url, "source": source, "error": str(exc)})
+            continue
+        for item in items:
+            item["source"] = item.get("source") or source
+            key = f"{item.get('url', '')}|{item.get('title', '')}"
+            if key in seen:
+                continue
+            seen.add(key)
+            jobs.append(item)
+    return {"jobs": jobs, "errors": errors, "urls": len(cleaned)}
+
+
+def extract_job_from_text(
+    text: str,
+    title: str = "",
+    company: str = "",
+    url: str = "",
+    source: str = "",
+) -> dict[str, Any]:
+    """Parse a pasted JD (from app copy or email) into a job record with recruiting email."""
+    body = (text or "").strip()
+    if not body:
+        raise CrawlError("粘贴的职位文本为空。")
+    email, email_src = extract_contact_email(body)
+    first_line = next((line.strip() for line in body.splitlines() if line.strip()), "")
+    resolved_title = (title or "").strip() or first_line[:60] or "未命名职位"
+    resolved_source = (source or "").strip() or detect_source(url) if url else (source or "manual")
+    if resolved_source == "official" and not url:
+        resolved_source = "manual"
+    return {
+        "title": resolved_title[:120],
+        "company": (company or "").strip()[:80],
+        "city": _pick_city(body),
+        "salary": _pick_salary(body),
+        "url": (url or "").strip(),
+        "email": email,
+        "email_source": email_src,
+        "source": resolved_source,
+        "description": body[:1500],
+    }

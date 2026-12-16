@@ -1,0 +1,46 @@
+# tag=E20-c2-rpa-agent
+# timestamp=2026-12-16 20:00:46
+# 说明：启动真实 HTTP 服务（临时库），验证设备配对、任务队列、本机助手 mock 执行、回执与截图、幂等、取消与吊销凭证。
+
+=== 1. 网页生成配对码 POST /api/agent/pair/start ===
+HTTP 200 code=Y2FDGP expires_in=600s
+
+=== 2. 队列在助手离线时创建任务（含幂等去重） POST /api/agent/tasks ===
+HTTP 200 created=1 skipped=0
+重复提交同一岗位 -> created=0 skipped=1 reason=重复任务已存在（幂等）
+任务已排队，设备数=0（助手未启动，任务保持 pending）
+
+=== 3. 运行本机助手脚本（mock 模式）完成配对并领取任务 ===
+助手输出：
+  [20:00:48] 使用配对码向 http://127.0.0.1:8019 配对…
+  [20:00:48] 配对成功：设备 dev-5ed00f2e72c0（凭证已保存到 C:\Users\Asus\AppData\Local\Temp\nlcra_c2_oo8i6nxw\agent_state\state.json）
+  [20:00:48] 本机助手已启动：http://127.0.0.1:8019（模拟模式），等待任务…
+  [20:00:48] 领取任务 #1：zhaopin / apply / Java 后端开发
+已配对设备：[('test-pc', 'zhaopin', True, 'active')]
+任务 #1 状态=success message=[mock] 模拟投递完成（未打开真实浏览器）
+回执 result={"mock": true, "platform": "zhaopin", "page_url": "https://www.zhaopin.com/job/10001", "matched": "模拟投递成功"} screenshot=1
+回执截图接口 HTTP 200 content-type=image/png bytes=78
+
+=== 4. 搜索任务：助手直接复用本机凭证（不再输入配对码） ===
+助手输出：
+  [20:00:49] 本机助手已启动：http://127.0.0.1:8019（模拟模式），等待任务…
+  [20:00:49] 领取任务 #2：zhaopin / search / Python 后端
+搜索任务 #2 状态=success message=[mock] 搜索完成，返回 2 个模拟岗位
+搜索回执：{"mock": true, "platform": "zhaopin", "keyword": "Python 后端", "jobs": [{"title": "模拟岗位 A", "company": "模拟公司 A", "url": "https://example.invalid/zhaopin/job/1"},...
+
+=== 5. 需要人工处理（验证码/登录）状态回传与截图 ===
+助手领取任务 #3（platform=boss）
+回传 needs_human HTTP 200 status=needs_human screenshot=1
+人工处理后回传 success -> success message=人工处理后完成投递
+
+=== 6. 取消待处理任务 ===
+取消任务 #4 HTTP 200 status=cancelled
+
+=== 7. 停用设备后凭证失效 ===
+停用设备 HTTP 200
+使用旧凭证轮询 HTTP 401 detail=本机助手凭证无效，请重新配对。
+
+任务统计：{'cancelled': 1, 'success': 3, 'total': 4}
+数据库位置：C:\Users\Asus\AppData\Local\Temp\nlcra_c2_oo8i6nxw\c2.db（临时库，验证后清理）
+
+结论：配对码一次性有效；任务离线排队、幂等去重；本机助手 mock 成功领取并回传回执与截图；needs_human → success 状态流转正常；取消与设备停用生效。
