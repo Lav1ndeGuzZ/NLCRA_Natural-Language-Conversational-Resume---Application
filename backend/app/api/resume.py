@@ -1,7 +1,7 @@
 from io import BytesIO
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
 from app.config import get_settings
@@ -14,7 +14,7 @@ from app.models.schemas import (
     ResumeExportRequest,
     SaveResumeRequest,
 )
-from app.security import require_access_code, require_session_id
+from app.security import require_access_code, require_session_id, resolve_deepseek_key
 from app.services.deepseek import DeepSeekError, DeepSeekNotConfigured
 from app.services.extract import ExtractionError, extract_resume
 from app.services.resume_analyze import analyze_resume
@@ -43,11 +43,15 @@ async def analyze(body: ResumeAnalyzeRequest) -> dict:
 
 
 @router.post("/extract", response_model=ExtractResponse)
-async def extract(body: ExtractRequest) -> ExtractResponse:
+async def extract(
+    body: ExtractRequest,
+    x_deepseek_key: str | None = Header(default=None),
+) -> ExtractResponse:
     settings = get_settings()
+    api_key = resolve_deepseek_key(x_deepseek_key)
     messages = [message.model_dump() for message in body.messages]
 
-    if not settings.deepseek_configured:
+    if not api_key:
         if settings.demo_mode:
             demo = ResumeData.model_validate(DEMO_RESUME)
             return ExtractResponse(
@@ -57,14 +61,14 @@ async def extract(body: ExtractRequest) -> ExtractResponse:
                 model="demo",
                 demo=True,
             )
-        raise HTTPException(status_code=503, detail="服务端未配置 DEEPSEEK_API_KEY。")
+        raise HTTPException(status_code=503, detail="未配置 DeepSeek Key，请在「连接配置」填写，或由部署者设置 DEEPSEEK_API_KEY。")
 
     try:
-        resume = await extract_resume(messages)
+        resume = await extract_resume(messages, api_key=api_key)
     except ExtractionError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except DeepSeekNotConfigured as exc:
-        raise HTTPException(status_code=503, detail="服务端未配置 DEEPSEEK_API_KEY。") from exc
+        raise HTTPException(status_code=503, detail="未配置 DeepSeek Key。") from exc
     except DeepSeekError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 

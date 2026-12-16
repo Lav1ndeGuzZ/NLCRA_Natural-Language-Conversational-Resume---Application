@@ -4,7 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.demo_data import DEMO_CHAT_REPLY, DEMO_RESUME
 from app.models.resume import ResumeData, missing_fields
 from app.models.schemas import ChatRequest, ChatResponse, SaveChatRequest
-from app.security import require_access_code, require_session_id
+from app.security import require_access_code, require_session_id, resolve_deepseek_key
 from app.services.deepseek import DeepSeekClient, DeepSeekError, DeepSeekNotConfigured
 from app.services.extract import ExtractionError, extract_resume
 from app.services.resume_gaps import Gap, build_gaps, format_resume_context
@@ -56,13 +56,16 @@ def _payload(resume: ResumeData, gaps: list[Gap]) -> dict:
     }
 
 
-async def _snapshot(messages: list[dict[str, str]]) -> tuple[ResumeData, list[Gap], str]:
+MISSING_KEY_DETAIL = "未配置 DeepSeek Key，请在「连接配置」填写，或由部署者设置 DEEPSEEK_API_KEY。"
+
+
+async def _snapshot(messages: list[dict[str, str]], api_key: str) -> tuple[ResumeData, list[Gap], str]:
     settings = get_settings()
-    if not settings.deepseek_configured:
+    if not api_key:
         resume = ResumeData.model_validate(DEMO_RESUME) if settings.demo_mode else ResumeData()
     else:
         try:
-            resume = await extract_resume(messages)
+            resume = await extract_resume(messages, api_key=api_key)
         except (ExtractionError, DeepSeekNotConfigured, DeepSeekError, ValidationError):
             resume = ResumeData()
     gaps = build_gaps(resume)
@@ -97,52 +100,79 @@ async def write_history(
     return {"ok": True, "updated_at": updated_at}
 
 
-@router.post("/chat", response_model=ChatResponse)
-async def chat(body: ChatRequest) -> ChatResponse:
+@router.post("/verify")
+async def verify_key(
+    x_deepseek_key: str | None = Header(default=None),
+) -> dict:
     settings = get_settings()
+    api_key = resolve_deepseek_key(x_deepseek_key)
+    if not api_key:
+        raise HTTPException(status_code=400, detail="请先填写 DeepSeek API Key。")
+    try:
+        content = await DeepSeekClient(api_key=api_key).chat(
+            [{"role": "user", "content": "请只回复 OK"}], temperature=0
+        )
+    except DeepSeekNotConfigured as exc:
+        raise HTTPException(status_code=400, detail="请先填写 DeepSeek API Key。") from exc
+    except DeepSeekError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    return {"ok": True, "model": settings.deepseek_model, "message": (content or "").strip()[:40]}
+
+
+@router.post("/chat", response_model=ChatResponse)
+async def chat(
+    body: ChatRequest,
+    x_deepseek_key: str | None = Header(default=None),
+) -> ChatResponse:
+    settings = get_settings()
+    api_key = resolve_deepseek_key(x_deepseek_key)
     raw = [message.model_dump() for message in body.messages]
-    resume, gaps, system = await _snapshot(raw)
+    resume, gaps, system = await _snapshot(raw, api_key)
     messages = _with_system(raw, system)
 
-    if not settings.deepseek_configured:
+    if not api_key:
         if settings.demo_mode:
             return ChatResponse(
                 content=DEMO_CHAT_REPLY, model="demo", demo=True, **_payload(resume, gaps)
             )
-        raise HTTPException(status_code=503, detail="服务端未配置 DEEPSEEK_API_KEY。")
+        raise HTTPException(status_code=503, detail=MISSING_KEY_DETAIL)
 
     try:
-        content = await DeepSeekClient().chat(messages, temperature=body.temperature)
+        content = await DeepSeekClient(api_key=api_key).chat(messages, temperature=body.temperature)
         return ChatResponse(
             content=content, model=settings.deepseek_model, **_payload(resume, gaps)
         )
     except DeepSeekNotConfigured as exc:
-        raise HTTPException(status_code=503, detail="服务端未配置 DEEPSEEK_API_KEY。") from exc
+        raise HTTPException(status_code=503, detail=MISSING_KEY_DETAIL) from exc
     except DeepSeekError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
 @router.post("/chat/stream")
-async def chat_stream(body: ChatRequest) -> StreamingResponse:
+async def chat_stream(
+    body: ChatRequest,
+    x_deepseek_key: str | None = Header(default=None),
+) -> StreamingResponse:
     settings = get_settings()
+    api_key = resolve_deepseek_key(x_deepseek_key)
     raw = [message.model_dump() for message in body.messages]
-    resume, gaps, system = await _snapshot(raw)
+    resume, gaps, system = await _snapshot(raw, api_key)
     messages = _with_system(raw, system)
 
-    if not settings.deepseek_configured:
+    if not api_key:
         if settings.demo_mode:
             return StreamingResponse(
                 _demo_stream(resume, gaps), media_type="text/event-stream", headers=SSE_HEADERS
             )
-        raise HTTPException(status_code=503, detail="服务端未配置 DEEPSEEK_API_KEY。")
+        raise HTTPException(status_code=503, detail=MISSING_KEY_DETAIL)
 
     async def event_stream() -> AsyncIterator[str]:
         yield _sse({"model": settings.deepseek_model, "demo": False})
         try:
-            async for delta in DeepSeekClient().stream(messages, temperature=body.temperature):
+            async for delta in DeepSeekClient(api_key=api_key).stream(messages, temperature=body.temperature):
                 yield _sse({"delta": delta})
         except DeepSeekNotConfigured:
-            yield _sse({"error": "服务端未配置 DEEPSEEK_API_KEY。"})
+            yield _sse({"error": MISSING_KEY_DETAIL})
             return
         except DeepSeekError as exc:
             yield _sse({"error": str(exc)})

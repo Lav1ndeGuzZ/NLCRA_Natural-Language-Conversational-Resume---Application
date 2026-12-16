@@ -21,7 +21,7 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   crawlOfficialJobs,
   discoverCompanySites,
@@ -73,10 +73,6 @@ export default function Outreach() {
   const recentCompanies = useSessionStore((state) => state.recentCompanies);
   const resumeDraft = useSessionStore((state) => state.resumeDraft);
   const qqAuthCode = useSessionStore((state) => state.qqAuthCode);
-  const setQqCredentials = useSessionStore((state) => state.setQqCredentials);
-
-  const [email, setEmail] = useState(qqEmail);
-  const [authCode, setAuthCode] = useState(qqAuthCode);
   const [to, setTo] = useState(incoming?.email ?? incoming?.contactEmail ?? "");
   const [company, setCompany] = useState(incoming?.company ?? "");
   const [title, setTitle] = useState(incoming?.title ?? "");
@@ -153,10 +149,9 @@ export default function Outreach() {
   const sendMutation = useMutation({
     mutationFn: () => {
       if (!resume) throw new Error("请先在「简历中心」保存一份简历");
-      if (!email || !authCode) throw new Error("请先填写 QQ 邮箱和授权码");
+      if (!qqEmail || !qqAuthCode) throw new Error("请先到「连接配置」填写 QQ 邮箱和授权码");
       if (!to) throw new Error("请填写招聘邮箱");
       if (!subject.trim() || !body.trim()) throw new Error("请先生成或填写邮件内容");
-      setQqCredentials(email, authCode);
       return sendEmail({ to, subject, body, resume, job: currentJob(), template_id: templateId });
     },
     onSuccess: () => {
@@ -213,8 +208,7 @@ export default function Outreach() {
 
   const syncMutation = useMutation({
     mutationFn: () => {
-      if (!email || !authCode) throw new Error("请先填写 QQ 邮箱和授权码");
-      setQqCredentials(email, authCode);
+      if (!qqEmail || !qqAuthCode) throw new Error("请先到「连接配置」填写 QQ 邮箱和授权码");
       return syncEmailReplies();
     },
     onSuccess: (result) => {
@@ -245,22 +239,22 @@ export default function Outreach() {
     <div className="outreach-grid">
       <Card title="QQ 邮箱连接器" size="small">
         <Alert
-          type="info"
+          type={qqEmail && qqAuthCode ? "success" : "warning"}
           showIcon
           style={{ marginBottom: 12 }}
-          message="授权码只保存在当前浏览器 sessionStorage，不写入后端数据库。"
-          description="QQ 邮箱需先在网页版设置中开启 SMTP/IMAP 并生成授权码；不要填 QQ 登录密码。"
+          message={qqEmail && qqAuthCode ? "QQ 邮箱已配置" : "尚未配置 QQ 邮箱"}
+          description={
+            qqEmail && qqAuthCode
+              ? `当前账号：${qqEmail}；发信与收信通过请求头逐次传递凭证，不写入后端数据库。`
+              : "请先到左侧「连接配置」的 QQ 邮箱标签页填写邮箱与 SMTP/IMAP 授权码。"
+          }
         />
         <Space direction="vertical" style={{ width: "100%" }} size={10}>
-          <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="QQ 邮箱，例如 123456@qq.com" />
-          <Input.Password
-            value={authCode}
-            onChange={(e) => setAuthCode(e.target.value)}
-            placeholder="SMTP/IMAP 授权码"
-          />
-          <Button onClick={() => { setQqCredentials(email, authCode); message.success("已保存到当前浏览器会话"); }}>
-            保存连接
-          </Button>
+          <Link to="/connect">
+            <Button type="primary" ghost>
+              前往连接配置
+            </Button>
+          </Link>
           <Button
             icon={<CloudDownloadOutlined />}
             loading={syncMutation.isPending}

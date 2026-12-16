@@ -5,6 +5,7 @@ const ACCESS_KEY = "nlcra.access_code";
 const SESSION_KEY = "nlcra.session_id";
 const QQ_EMAIL_KEY = "nlcra.qq_email";
 const QQ_AUTH_KEY = "nlcra.qq_auth_code";
+const DEEPSEEK_KEY = "nlcra.deepseek_key";
 
 function readSession(key: string): string {
   try {
@@ -49,6 +50,7 @@ type SessionState = {
   accessCode: string;
   qqEmail: string;
   qqAuthCode: string;
+  deepseekKey: string;
   sessionId: string;
   resumeDraft: Record<string, unknown> | null;
   resumeMissing: string[];
@@ -58,6 +60,7 @@ type SessionState = {
   setToken: (token: string) => void;
   setAccessCode: (code: string) => void;
   setQqCredentials: (email: string, authCode: string) => void;
+  setDeepseekKey: (key: string) => void;
   setResumeDraft: (draft: Record<string, unknown>, missing?: string[]) => void;
   setResumeAnalysis: (analysis: Record<string, unknown> | null) => void;
   setRecentCompanies: (companies: string[]) => void;
@@ -70,6 +73,7 @@ export const useSessionStore = create<SessionState>((set) => ({
   accessCode: readSession(ACCESS_KEY),
   qqEmail: readSession(QQ_EMAIL_KEY),
   qqAuthCode: readSession(QQ_AUTH_KEY),
+  deepseekKey: readSession(DEEPSEEK_KEY),
   sessionId: createSessionId(),
   resumeDraft: null,
   resumeMissing: [],
@@ -88,6 +92,10 @@ export const useSessionStore = create<SessionState>((set) => ({
     writeSession(QQ_EMAIL_KEY, email);
     writeSession(QQ_AUTH_KEY, authCode);
     set({ qqEmail: email, qqAuthCode: authCode });
+  },
+  setDeepseekKey: (key) => {
+    writeSession(DEEPSEEK_KEY, key);
+    set({ deepseekKey: key });
   },
   setResumeDraft: (draft, missing = []) => set({ resumeDraft: draft, resumeMissing: missing }),
   setResumeAnalysis: (analysis) => set({ resumeAnalysis: analysis }),

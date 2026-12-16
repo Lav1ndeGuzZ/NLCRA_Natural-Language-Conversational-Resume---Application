@@ -29,7 +29,9 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const token = useSessionStore((state) => state.token);
+  const deepseekKey = useSessionStore((state) => state.deepseekKey);
   const { data: health } = useQuery({ queryKey: ["health"], queryFn: getHealth });
+  const deepseekReady = Boolean(deepseekKey) || Boolean(health?.deepseek_configured);
   const { data: demoJobs } = useQuery({ queryKey: ["demo-jobs"], queryFn: getDemoJobs });
   const { data: savedResume } = useQuery({
     queryKey: ["saved-resume"],
@@ -206,8 +208,8 @@ export default function Dashboard() {
           <div className="metric-label">
             <ThunderboltOutlined /> DeepSeek
           </div>
-          <div className="metric-value">{health?.deepseek_configured ? "已配置" : "演示模式"}</div>
-          <div className="metric-hint">Key 由服务端环境变量提供</div>
+          <div className="metric-value">{deepseekReady ? "已配置" : "演示模式"}</div>
+          <div className="metric-hint">{deepseekKey ? "使用当前页面填写的 Key" : "可在「连接配置」填写自己的 Key"}</div>
         </div>
         <div className="metric-card">
           <div className="metric-label">

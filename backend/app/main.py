@@ -35,7 +35,7 @@ app.add_middleware(
     allow_origins=settings.cors_origin_list,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "x-user-token", "x-access-code", "x-session-id", "x-qq-email", "x-qq-auth-code"],
+    allow_headers=["Content-Type", "x-user-token", "x-access-code", "x-session-id", "x-qq-email", "x-qq-auth-code", "x-deepseek-key"],
 )
 
 app.include_router(health.router)

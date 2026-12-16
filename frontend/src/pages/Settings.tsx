@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  ClearOutlined,
   CloudServerOutlined,
   KeyOutlined,
   SafetyCertificateOutlined,
@@ -21,10 +20,12 @@ import { useSessionStore } from "../store/session";
 
 export default function Settings() {
   const { message, modal } = AntApp.useApp();
-  const token = useSessionStore((state) => state.token);
   const accessCode = useSessionStore((state) => state.accessCode);
+  const deepseekKey = useSessionStore((state) => state.deepseekKey);
   const setAccessCode = useSessionStore((state) => state.setAccessCode);
   const clear = useSessionStore((state) => state.clear);
+  const setDeepseekKey = useSessionStore((state) => state.setDeepseekKey);
+  const setQqCredentials = useSessionStore((state) => state.setQqCredentials);
   const [codeInput, setCodeInput] = useState(accessCode);
   const { data: health } = useQuery({ queryKey: ["health"], queryFn: getHealth });
 
@@ -33,21 +34,18 @@ export default function Settings() {
     message.success(codeInput.trim() ? "访问码已保存到当前标签页" : "已清除访问码");
   };
 
-  const clearToken = () => {
-    clear();
-    message.success("已清除猎聘 token");
-  };
-
   const clearAll = () => {
     modal.confirm({
       title: "清除当前浏览器里的所有本地数据？",
-      content: "会清除猎聘 token、访问码、本地简历/投递记录（如有）。服务端没有你的数据副本。",
+      content: "会清除访问码、DeepSeek Key、猎聘 token、QQ 邮箱授权码以及本地简历/投递记录（如有）。服务端没有你的数据副本。",
       okText: "清除",
       okButtonProps: { danger: true },
       cancelText: "取消",
       onOk: () => {
         clear();
         setAccessCode("");
+        setDeepseekKey("");
+        setQqCredentials("", "");
         try {
           localStorage.clear();
           sessionStorage.clear();
@@ -65,7 +63,7 @@ export default function Settings() {
       <div className="page-head">
         <div>
           <h2>设置</h2>
-          <p>无登录工具：没有账号体系；访问码和猎聘 token 都只存在当前浏览器标签页。</p>
+          <p>无登录工具：没有账号体系；访问码、DeepSeek Key、猎聘 token、QQ 邮箱授权码都只存在当前浏览器标签页。</p>
         </div>
         <Tag color="blue">无服务端用户库</Tag>
       </div>
@@ -115,19 +113,19 @@ export default function Settings() {
           <h3>
             <CloudServerOutlined /> 服务状态
           </h3>
-          <p className="panel-sub">部署时由环境变量配置，用户无需填写 DeepSeek Key。</p>
+          <p className="panel-sub">DeepSeek Key 优先使用「连接配置」中当前页面填写的 Key，未填写时回退到服务端环境变量。</p>
           <Descriptions column={1} size="small" bordered>
             <Descriptions.Item label="版本">{health?.version ?? "—"}</Descriptions.Item>
             <Descriptions.Item label="环境">{health?.environment ?? "—"}</Descriptions.Item>
             <Descriptions.Item label="猎聘 API">{health?.liepin_base_url ?? "—"}</Descriptions.Item>
-            <Descriptions.Item label="DeepSeek">
-              {health?.deepseek_configured ? "已配置（服务端）" : "未配置 / 演示模式"}
+            <Descriptions.Item label="DeepSeek（服务端）">
+              {health?.deepseek_configured ? "已配置" : "未配置（用户可自填 Key）"}
+            </Descriptions.Item>
+            <Descriptions.Item label="DeepSeek（当前页面）">
+              {deepseekKey ? "已填写" : "未填写"}
             </Descriptions.Item>
             <Descriptions.Item label="演示模式">
               {health?.demo_mode ? "开启" : "关闭"}
-            </Descriptions.Item>
-            <Descriptions.Item label="猎聘 token">
-              {token ? "当前标签页已连接" : "未连接"}
             </Descriptions.Item>
           </Descriptions>
         </div>
@@ -140,12 +138,9 @@ export default function Settings() {
       <div className="panel">
         <Space direction="vertical" size={12} style={{ width: "100%" }}>
           <Typography.Text>
-            当前工具不把简历/投递数据写入服务端数据库。猎聘 token、访问码存在 sessionStorage；未来的简历/投递数据会存 IndexedDB。
+            当前工具不把简历/投递数据写入服务端数据库。DeepSeek Key、猎聘 token、QQ 邮箱授权码、访问码都存在 sessionStorage；未来的简历/投递数据会存 IndexedDB。
           </Typography.Text>
           <Space wrap>
-            <Button danger icon={<ClearOutlined />} onClick={clearToken} disabled={!token}>
-              清除猎聘 token
-            </Button>
             <Button danger type="primary" icon={<SafetyCertificateOutlined />} onClick={clearAll}>
               清除所有本地数据
             </Button>
@@ -153,8 +148,8 @@ export default function Settings() {
           <Alert
             type="info"
             showIcon
-            message="部署提示"
-            description="DeepSeek Key 通过后端 .env 的 DEEPSEEK_API_KEY 配置；不要把它写进前端、README 或提交到仓库。"
+            message="凭证配置入口"
+            description="DeepSeek Key、猎聘 token、QQ 邮箱授权码统一在左侧「连接配置」中填写，按请求传给后端，不写入数据库与日志。"
           />
         </Space>
       </div>

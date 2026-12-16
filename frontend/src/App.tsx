@@ -3,6 +3,7 @@ import {
   ApiOutlined,
   DashboardOutlined,
   FileTextOutlined,
+  KeyOutlined,
   LinkOutlined,
   MailOutlined,
   MessageOutlined,
@@ -26,7 +27,7 @@ const { Header, Sider, Content, Footer } = Layout;
 
 const menuItems = [
   { key: "/", icon: <DashboardOutlined />, label: "工作台" },
-  { key: "/connect", icon: <LinkOutlined />, label: "连接猎聘" },
+  { key: "/connect", icon: <KeyOutlined />, label: "连接配置" },
   { key: "/jobs", icon: <SearchOutlined />, label: "职位搜索" },
   { key: "/outreach", icon: <MailOutlined />, label: "投递中心" },
   { key: "/resume", icon: <FileTextOutlined />, label: "简历中心" },
@@ -36,7 +37,7 @@ const menuItems = [
 
 const pageTitles: Record<string, string> = {
   "/": "工作台",
-  "/connect": "连接猎聘",
+  "/connect": "连接配置",
   "/jobs": "职位搜索",
   "/outreach": "投递中心",
   "/resume": "简历中心",
@@ -50,8 +51,11 @@ export default function App() {
   const token = useSessionStore((state) => state.token);
   const qqEmail = useSessionStore((state) => state.qqEmail);
   const qqAuthCode = useSessionStore((state) => state.qqAuthCode);
+  const deepseekKey = useSessionStore((state) => state.deepseekKey);
+  const qqConfigured = Boolean(qqEmail && qqAuthCode);
   const queryClient = useQueryClient();
   const { data: health } = useQuery({ queryKey: ["health"], queryFn: getHealth });
+  const deepseekReady = Boolean(deepseekKey) || Boolean(health?.deepseek_configured);
 
   useEffect(() => {
     if (!qqEmail || !qqAuthCode) return;
@@ -101,7 +105,7 @@ export default function App() {
         />
         <div className="sider-note">
           <ApiOutlined />
-          <span>猎聘 / QQ 邮箱 / 官网渠道</span>
+          <span>DeepSeek / 猎聘 / QQ 邮箱</span>
         </div>
       </Sider>
 
@@ -115,13 +119,14 @@ export default function App() {
           </div>
           <Space size={8} wrap className="header-tags">
             <Tag color={token ? "green" : "default"}>{token ? "猎聘已连接" : "猎聘未连接"}</Tag>
-            <Tag color={health?.deepseek_configured ? "blue" : "default"}>
-              {health?.deepseek_configured ? "DeepSeek 已配置" : "DeepSeek 演示模式"}
+            <Tag color={deepseekReady ? "blue" : "default"}>
+              {deepseekReady ? "DeepSeek 已配置" : "DeepSeek 演示模式"}
             </Tag>
+            <Tag color={qqConfigured ? "green" : "default"}>{qqConfigured ? "QQ 已配置" : "QQ 未配置"}</Tag>
             {health?.demo_mode && <Tag color="gold">演示数据可用</Tag>}
             {health?.access_code_required && <Tag color="purple">已启用访问码</Tag>}
             <Link to="/connect" className="header-link">
-              快速连接
+              连接配置
             </Link>
           </Space>
         </Header>

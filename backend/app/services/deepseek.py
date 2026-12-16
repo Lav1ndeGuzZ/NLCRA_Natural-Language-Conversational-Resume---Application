@@ -34,12 +34,17 @@ class DeepSeekError(Exception):
 
 
 class DeepSeekClient:
-    def __init__(self) -> None:
+    def __init__(self, api_key: str | None = None) -> None:
         self._settings = get_settings()
+        self._api_key = (api_key or self._settings.deepseek_api_key).strip()
+
+    @property
+    def configured(self) -> bool:
+        return bool(self._api_key)
 
     def _headers(self, stream: bool = False) -> dict[str, str]:
         headers = {
-            "Authorization": f"Bearer {self._settings.deepseek_api_key}",
+            "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
         }
         if stream:
@@ -55,7 +60,7 @@ class DeepSeekClient:
         temperature: float = 0.3,
         json_mode: bool = False,
     ) -> str:
-        if not self._settings.deepseek_configured:
+        if not self.configured:
             raise DeepSeekNotConfigured()
 
         settings = self._settings
@@ -189,7 +194,7 @@ class DeepSeekClient:
         temperature: float = 0.3,
     ) -> AsyncIterator[str]:
         """逐块产出 DeepSeek 的增量文本，用于 SSE 转发。"""
-        if not self._settings.deepseek_configured:
+        if not self.configured:
             raise DeepSeekNotConfigured()
 
         settings = self._settings

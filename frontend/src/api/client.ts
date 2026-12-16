@@ -36,12 +36,13 @@ export class ApiError extends Error {
 
 function authHeaders(token?: string): HeadersInit {
   const headers: Record<string, string> = {};
-  const { accessCode, sessionId, qqEmail, qqAuthCode } = useSessionStore.getState();
+  const { accessCode, sessionId, qqEmail, qqAuthCode, deepseekKey } = useSessionStore.getState();
   if (accessCode) headers["x-access-code"] = accessCode;
   if (sessionId) headers["x-session-id"] = sessionId;
   if (token) headers["x-user-token"] = token;
   if (qqEmail) headers["x-qq-email"] = qqEmail;
   if (qqAuthCode) headers["x-qq-auth-code"] = qqAuthCode;
+  if (deepseekKey) headers["x-deepseek-key"] = deepseekKey;
   return headers;
 }
 
@@ -83,6 +84,18 @@ async function request<T>(
 
 export function getHealth(): Promise<Health> {
   return request<Health>("/api/health");
+}
+
+export async function verifyDeepseekKey(key: string): Promise<{ ok: boolean; model: string; message: string }> {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  const auth = authHeaders() as Record<string, string>;
+  Object.entries(auth).forEach(([name, value]) => headers.set(name, value));
+  headers.set("x-deepseek-key", key.trim());
+  const response = await fetch(`${API_BASE}/api/llm/verify`, { method: "POST", headers });
+  if (!response.ok) {
+    throw new ApiError(response.status, await parseError(response));
+  }
+  return (await response.json()) as { ok: boolean; model: string; message: string };
 }
 
 export function getDemoResume(): Promise<ApiEnvelope<ResumeData>> {

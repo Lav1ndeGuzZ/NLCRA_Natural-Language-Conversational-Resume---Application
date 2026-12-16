@@ -158,8 +158,12 @@ def _prompt_payload(resume: ResumeData, jobs: list[JobBrief]) -> str:
     )
 
 
-async def llm_match(resume: ResumeData, jobs: list[JobBrief]) -> list[JobMatch]:
-    raw = await DeepSeekClient().chat(
+async def llm_match(
+    resume: ResumeData,
+    jobs: list[JobBrief],
+    api_key: str | None = None,
+) -> list[JobMatch]:
+    raw = await DeepSeekClient(api_key=api_key).chat(
         [
             {"role": "system", "content": MATCH_SYSTEM_PROMPT},
             {"role": "user", "content": _prompt_payload(resume, jobs)},

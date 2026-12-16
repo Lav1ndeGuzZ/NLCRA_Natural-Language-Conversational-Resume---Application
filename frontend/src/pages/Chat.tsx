@@ -22,6 +22,7 @@ export default function Chat() {
   const { message } = AntApp.useApp();
   const navigate = useNavigate();
   const token = useSessionStore((state) => state.token);
+  const deepseekKey = useSessionStore((state) => state.deepseekKey);
   const setResumeDraft = useSessionStore((state) => state.setResumeDraft);
   const setResumeAnalysis = useSessionStore((state) => state.setResumeAnalysis);
   const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_MESSAGE]);
@@ -33,6 +34,7 @@ export default function Chat() {
   const hydratedRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const { data: health } = useQuery({ queryKey: ["health"], queryFn: getHealth });
+  const deepseekReady = Boolean(deepseekKey) || Boolean(health?.deepseek_configured);
   const { data: savedHistory } = useQuery({
     queryKey: ["chat-history"],
     queryFn: getHistory,
@@ -142,8 +144,8 @@ export default function Chat() {
         </div>
         <Space>
           <Tag color={token ? "green" : "default"}>{token ? "猎聘已连接" : "猎聘未连接"}</Tag>
-          <Tag color={health?.deepseek_configured ? "blue" : "gold"}>
-            {health?.deepseek_configured ? "DeepSeek 真实模型" : "演示回复"}
+          <Tag color={deepseekReady ? "blue" : "gold"}>
+            {deepseekReady ? "DeepSeek 真实模型" : "演示回复"}
           </Tag>
         </Space>
       </div>
@@ -221,7 +223,7 @@ export default function Chat() {
             </h3>
             <div style={{ fontSize: 12, color: "#64748b", lineHeight: 1.8 }}>
               <div>猎聘 token：{token ? "已连接（仅当前标签页）" : "未连接"}</div>
-              <div>模型：{health?.deepseek_configured ? "DeepSeek" : "演示回复"}</div>
+              <div>模型：{deepseekReady ? "DeepSeek" : "演示回复"}</div>
               <div>数据：对话与简历保存在本地 SQLite</div>
             </div>
             {lastDemo && (

@@ -21,6 +21,14 @@ async def require_access_code(
         )
 
 
+def resolve_deepseek_key(x_deepseek_key: str | None) -> str:
+    """Per-request DeepSeek key: user header first, server .env as fallback."""
+    key = (x_deepseek_key or "").strip()
+    if key:
+        return key
+    return get_settings().deepseek_api_key.strip()
+
+
 async def require_liepin_token(
     x_user_token: str | None = Header(default=None),
 ) -> str:
@@ -55,6 +63,6 @@ async def require_qq_credentials(
     if not email or not auth_code:
         raise HTTPException(
             status_code=400,
-            detail="请先在「投递中心」填写 QQ 邮箱和 SMTP/IMAP 授权码。",
+            detail="请先在「连接配置」填写 QQ 邮箱和 SMTP/IMAP 授权码。",
         )
     return email, auth_code

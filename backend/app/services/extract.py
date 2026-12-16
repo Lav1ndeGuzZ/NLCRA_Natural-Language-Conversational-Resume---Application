@@ -150,7 +150,11 @@ def _normalize(data: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
-async def extract_resume(messages: list[dict[str, str]], max_history: int = 24) -> ResumeData:
+async def extract_resume(
+    messages: list[dict[str, str]],
+    max_history: int = 24,
+    api_key: str | None = None,
+) -> ResumeData:
     user_texts = [
         str(item.get("content") or "").strip()
         for item in messages[-max_history:]
@@ -163,5 +167,5 @@ async def extract_resume(messages: list[dict[str, str]], max_history: int = 24) 
         {"role": "system", "content": EXTRACT_SYSTEM_PROMPT},
         {"role": "user", "content": "以下是求职者本人的自然语言自述，按时间顺序拼接：\n\n" + "\n\n---\n\n".join(user_texts)},
     ]
-    raw = await DeepSeekClient().chat(payload, temperature=0.1, json_mode=True)
+    raw = await DeepSeekClient(api_key=api_key).chat(payload, temperature=0.1, json_mode=True)
     return ResumeData.model_validate(_normalize(_loads(raw)))
