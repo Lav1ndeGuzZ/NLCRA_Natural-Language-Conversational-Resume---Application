@@ -1,0 +1,39 @@
+# tag=E18-byok
+# timestamp=2026-12-16 19:45:59
+# 说明：未设置 DEEPSEEK_API_KEY，模型客户端用打桩替代以观察实际收到的 Key；审计日志用于确认 Key 未写入。
+
+=== 1. POST /api/llm/verify 不带 x-deepseek-key ===
+HTTP 400 {'detail': '请先填写 DeepSeek API Key。'}
+
+=== 2. POST /api/llm/verify 带 x-deepseek-key ===
+HTTP 200 {'ok': True, 'model': 'deepseek-chat', 'message': 'OK'}
+模型客户端实际收到的 Key 与请求头一致：True
+
+=== 3. 无效 Key ===
+HTTP 401 {'detail': 'DeepSeek 返回 401，请检查 Key 或额度。'}
+
+=== 4. POST /api/llm/chat 不带 Key：回退演示模式 ===
+HTTP 200 demo=True model=demo
+
+=== 5. POST /api/llm/chat 带 Key：真实模型分支 ===
+HTTP 200 demo=False model=deepseek-chat 客户端收到请求 Key：True
+
+=== 6. POST /api/llm/chat/stream 带 Key ===
+HTTP 200 content-type=text/event-stream; charset=utf-8
+流式客户端收到的 Key 与请求头一致：True
+
+=== 7. POST /api/resume/extract 带 Key ===
+HTTP 200；抽取服务收到的 Key 与请求头一致：True
+
+=== 8. POST /api/match/score 带 Key ===
+HTTP 200；匹配服务收到的 Key 与请求头一致：True
+
+=== 9. CORS 预检放行 x-deepseek-key ===
+HTTP 200 allow-headers=Accept, Accept-Language, Content-Language, Content-Type, x-access-code, x-deepseek-key, x-qq-auth-code, x-qq-email, x-session-id, x-user-token
+
+=== 10. GET /api/health（服务端未配置兜底密钥） ===
+HTTP 200 deepseek_configured=False demo_mode=True
+
+=== 11. 审计日志与 Key 检查 ===
+审计日志：audit.log；包含请求 Key 明文：False（应为 False）
+结论：对话、流式对话、验证、抽取、匹配入口均按“请求头优先、服务端环境变量兜底、两者皆无走演示/降级”生效；用户 Key 不落库、不写日志。
