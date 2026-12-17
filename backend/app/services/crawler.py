@@ -50,7 +50,33 @@ SOURCE_LABELS = {
 BAD_ANCHORS = {
     "skip to content", "close", "menu", "search", "login", "home", "jobs", "careers",
     "all jobs", "view all", "read more", "learn more", "apply", "back", "next", "previous",
+    "登录", "注册", "登录/注册", "用户登录", "立即登录", "下载", "立即下载", "app下载", "下载app",
+    "首页", "返回首页", "更多", "查看更多", "更多职位", "热门职位", "职位推荐", "职位百科",
+    "上一页", "下一页", "english", "中文", "帮助", "意见反馈", "隐私政策", "用户协议",
 }
+DETAIL_URL_RE = re.compile(
+    r"(?:/jobs?/detail/\d+|/intern/inn_[a-z0-9]+|/job_detail/[^/?#]+|/position/\d+"
+    r"|/[^/?#]*(?:job|zhaopin|position|zhiwei)[^/?#]*/\d+[^/?#]*"
+    r"|/\d{5,}\.s?html?)",
+    re.IGNORECASE,
+)
+JOB_URL_HINTS = (
+    "/job", "/jobs", "/position", "/zhaopin", "/career", "/recruit", "/intern",
+    "/campus", "/zpxx", "/xyzp", "/rczp",
+)
+NOISE_URL_PARTS = (
+    "/download", "/login", "/register", "/about", "/help", "/faq", "/privacy", "/agreement",
+    "/user/", "/passport", "/sitemap", "/feed", "/search", "/zhuanti", "/special", "/topic/",
+    "/baike", "/school", "/firm/", "/gongsi/", "/q/", "/app/",
+)
+JD_SIGNALS = (
+    "岗位职责", "工作职责", "职位描述", "岗位描述", "任职要求", "任职资格",
+    "岗位要求", "职位要求", "工作内容",
+)
+SITE_SUFFIXES = (
+    "牛客网", "实习僧", "智联招聘", "BOSS直聘", "前程无忧", "猎聘", "拉勾",
+    "应届生求职网", "应届生", "应届生招聘网", "51job",
+)
 
 
 class CrawlError(Exception):
@@ -62,8 +88,11 @@ class _PageParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.title_parts: list[str] = []
         self.text_parts: list[str] = []
+        self.h1_parts: list[str] = []
         self.links: list[tuple[str, str]] = []
+        self.meta: dict[str, str] = {}
         self._in_title = False
+        self._in_h1 = False
         self._href: str | None = None
         self._anchor_parts: list[str] = []
         self._skip_depth = 0
@@ -74,6 +103,13 @@ class _PageParser(HTMLParser):
             return
         if tag == "title":
             self._in_title = True
+        if tag == "h1":
+            self._in_h1 = True
+        if tag == "meta":
+            attr = dict(attrs)
+            key = (attr.get("property") or attr.get("name") or "").strip().lower()
+            if key in {"og:title", "og:description"} and attr.get("content"):
+                self.meta.setdefault(key, attr["content"].strip())
         if tag == "a":
             self._href = dict(attrs).get("href")
             self._anchor_parts = []
@@ -83,6 +119,8 @@ class _PageParser(HTMLParser):
             self._skip_depth -= 1
         if tag == "title":
             self._in_title = False
+        if tag == "h1":
+            self._in_h1 = False
         if tag == "a" and self._href:
             text = re.sub(r"\s+", " ", " ".join(self._anchor_parts)).strip()
             self.links.append((self._href, text))
@@ -97,6 +135,8 @@ class _PageParser(HTMLParser):
             return
         if self._in_title:
             self.title_parts.append(text)
+        if self._in_h1:
+            self.h1_parts.append(text)
         self.text_parts.append(text)
         if self._href is not None:
             self._anchor_parts.append(text)
@@ -104,6 +144,14 @@ class _PageParser(HTMLParser):
     @property
     def title(self) -> str:
         return " ".join(self.title_parts).strip()
+
+    @property
+    def h1(self) -> str:
+        return re.sub(r"\s+", " ", " ".join(self.h1_parts)).strip()
+
+    @property
+    def og_title(self) -> str:
+        return self.meta.get("og:title", "").strip()
 
     @property
     def text(self) -> str:
@@ -175,29 +223,86 @@ def _pick_salary(text: str) -> str:
     return match.group(0).replace(" ", "") if match else ""
 
 
+def _readable(text: str) -> bool:
+    if not text:
+        return False
+    if any("\ue000" <= ch <= "\uf8ff" or ch == "\ufffd" for ch in text):
+        return False
+    return any("\u4e00" <= ch <= "\u9fff" or ch.isalnum() for ch in text)
+
+
+def _clean_title(title: str) -> str:
+    text = re.sub(r"\s+", " ", title or "").strip()
+    for _ in range(3):
+        changed = False
+        for suffix in SITE_SUFFIXES:
+            updated = re.sub(r"\s*[_\-|–—]\s*" + re.escape(suffix) + r"\s*$", "", text).strip()
+            if updated != text:
+                text = updated
+                changed = True
+        if not changed:
+            break
+    return text
+
+
+def _job_title(page: _PageParser, fallback: str = "") -> str:
+    for candidate in (page.og_title, page.h1, page.title):
+        cleaned = _clean_title(candidate)
+        if cleaned and len(cleaned) >= 2:
+            return cleaned[:120]
+    fallback = _clean_title(fallback)
+    return fallback[:120] if fallback else "未命名职位"
+
+
+def _looks_like_job_detail(url: str, text: str) -> bool:
+    path = urlparse(url).path or ""
+    if DETAIL_URL_RE.search(path):
+        return True
+    hits = sum(1 for signal in JD_SIGNALS if signal in text)
+    return hits >= 2
+
+
 def _candidate_links(base_url: str, links: list[tuple[str, str]], keyword: str) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     seen: set[str] = set()
     keyword_lower = keyword.lower().strip()
-    for href, text in links:
+    for href, raw_text in links:
         absolute = urljoin(base_url, href)
         if not absolute.startswith(("http://", "https://")) or absolute in seen:
             continue
-        if href.startswith("#") or text.strip().lower() in BAD_ANCHORS:
+        if href.startswith("#"):
             continue
-        lower_url = absolute.lower()
-        if any(part in lower_url for part in ("/jobs/type/", "/jobs/category/", "/jobs/types/", "/jobs/categories/", "/locations/", "/location/", "/companies/", "/company/")):
+        text = raw_text.strip()
+        if not _readable(text):
+            text = ""
+        if text and text.lower() in BAD_ANCHORS:
             continue
-        if "/jobs/" in lower_url and not re.search(r"/jobs/\d+", lower_url):
+        parsed = urlparse(absolute)
+        path = (parsed.path or "").lower()
+        location = f"{path}?{parsed.query.lower()}" if parsed.query else path
+        if any(part in location for part in NOISE_URL_PARTS):
+            continue
+        if any(part in location for part in ("/jobs/type/", "/jobs/category/", "/jobs/types/", "/jobs/categories/", "/locations/", "/location/", "/companies/", "/company/")):
+            continue
+        if "/jobs/" in location and not re.search(r"/jobs/\d+", location):
+            continue
+        is_detail = bool(DETAIL_URL_RE.search(path or "/"))
+        has_hint = any(hint in location for hint in JOB_URL_HINTS)
+        is_article = bool(re.search(r"/[^/?#]*\d[^/?#]*\.s?html?$", path or "")) or "/info/" in location
+        if not (is_detail or has_hint or is_article):
             continue
         if not _is_public_url(absolute):
             continue
-        blob = f"{text} {absolute}".lower()
-        if keyword_lower and keyword_lower not in blob:
-            continue
-        if not keyword_lower and not any(word in blob for word in JOB_WORDS):
-            continue
-        if len(text) < 2 or len(text) > 80:
+        if text:
+            if len(text) < 2 or len(text) > 60:
+                continue
+            blob = f"{text} {location}"
+            if keyword_lower:
+                if keyword_lower not in blob:
+                    continue
+            elif not is_detail and not any(word in blob for word in JOB_WORDS):
+                continue
+        elif not is_detail:
             continue
         seen.add(absolute)
         found.append((absolute, text))
@@ -212,10 +317,9 @@ async def crawl_company_site(
     keyword: str = "",
     max_jobs: int = 8,
 ) -> list[dict[str, Any]]:
-    """Crawl a public careers page, then follow job links to find recruiting emails.
+    """Crawl a public careers page or one job detail page to find jobs and recruiting emails.
 
-    This is deliberately bounded: one listing page + up to ``max_jobs`` detail pages.
-    It is not a general-purpose crawler and refuses private/loopback hosts.
+    Bounded: one page + up to ``max_jobs`` detail pages. Refuses private/loopback hosts.
     """
     if not _is_public_url(url):
         raise CrawlError("只支持公开的 http/https 官网地址，且不能是内网或 localhost。")
@@ -233,25 +337,34 @@ async def crawl_company_site(
             listing.feed(html)
             page_text = listing.text
             page_email, page_email_src = extract_contact_email(page_text, html)
-            source = detect_source(str(response.url))
-            company_name = company.strip() or listing.title.split("-")[0].strip() or urlparse(url).hostname or ""
-            links = _candidate_links(str(response.url), listing.links, keyword)
+            final_url = str(response.url)
+            source = detect_source(final_url)
+            company_name = company.strip()
+
+            def single_job() -> list[dict[str, Any]]:
+                return [
+                    {
+                        "title": _job_title(listing),
+                        "company": company_name,
+                        "city": _pick_city(page_text),
+                        "salary": _pick_salary(page_text),
+                        "url": final_url,
+                        "email": page_email,
+                        "email_source": page_email_src,
+                        "source": source,
+                        "description": page_text[:1500],
+                    }
+                ]
+
+            # 单个岗位详情页：直接入库，不再沿导航链接抓取。
+            if _looks_like_job_detail(final_url, page_text):
+                return single_job()
+
+            links = _candidate_links(final_url, listing.links, keyword)
             if not links:
                 # Some pages are single-page job boards; expose the page itself if it looks like a job page.
                 if any(word in page_text.lower() for word in JOB_WORDS):
-                    return [
-                        {
-                            "title": listing.title or "官网招聘职位",
-                            "company": company_name,
-                            "city": _pick_city(page_text),
-                            "salary": _pick_salary(page_text),
-                            "url": str(response.url),
-                            "email": page_email,
-                            "email_source": page_email_src,
-                            "source": source,
-                            "description": page_text[:1200],
-                        }
-                    ]
+                    return single_job()
                 raise CrawlError("没有在页面上识别到招聘职位链接；请把职位列表页或具体职位页作为地址。")
 
             jobs: list[dict[str, Any]] = []
@@ -265,10 +378,7 @@ async def crawl_company_site(
                     detail_email, detail_email_src = extract_contact_email(detail_text, detail_response.text)
                     if not detail_email:
                         detail_email, detail_email_src = page_email, page_email_src
-                    title = detail.title or anchor_text
-                    # Use the anchor when the <title> is a generic company/site title.
-                    if anchor_text and (len(title) > 70 or "招聘" not in title and len(anchor_text) <= 50):
-                        title = anchor_text
+                    title = _job_title(detail, fallback=anchor_text)
                     jobs.append(
                         {
                             "title": title.strip()[:120],
@@ -285,7 +395,7 @@ async def crawl_company_site(
                 except (httpx.HTTPError, CrawlError):
                     jobs.append(
                         {
-                            "title": anchor_text.strip()[:120],
+                            "title": (anchor_text or "未命名职位")[:120],
                             "company": company_name,
                             "city": _pick_city(page_text),
                             "salary": _pick_salary(page_text),

@@ -1,0 +1,38 @@
+# tag=E21-public-channels
+# timestamp=2026-12-17 19:36:29
+# 说明：不依赖个人 API / token / 登录态，仅用公开岗位页面完成多平台来源采集实证（真实 HTTP 服务 + 临时库）。
+
+=== 1. 服务健康检查 GET /api/health ===
+HTTP 200 {"status":"ok","version":"0.1.0","environment":"development","demo_mode":true,"deepseek_configured":true,"access_code_required":false,"liepin_base_url":"https:/
+
+=== 2. 公开页面多来源批量采集 POST /api/official/crawl-batch ===
+请求头仅 x-session-id: e21-public（无 x-user-token / 无任何个人凭证）
+  URL https://www.shixiseng.com/interns?k=java
+  URL https://www.nowcoder.com/jobs/detail/323498
+  URL https://www.nowcoder.com/jobs/detail/476590
+  URL https://career.tsinghua.edu.cn/
+HTTP 200 total=7 sources=['campus', 'nowcoder', 'shixiseng'] errors=0 elapsed=6.9s
+  [shixiseng] Java开发实习招聘-墨泊可士实习生招聘 | - | 上海 | email=doreen@mshare.cn (page) | https://www.shixiseng.com/intern/inn_tjdylelxkgqf?pcm=pc_SearchList
+  [shixiseng] Java开发实习招聘-蜀俊博凌实习生招聘 | - | 北京 | email=doreen@mshare.cn (page) | https://www.shixiseng.com/intern/inn_0sblhlnanjp1?pcm=pc_SearchList
+  [shixiseng] Java开发实习招聘-妙客莱音实习生招聘 | - | 广州 | email=doreen@mshare.cn (page) | https://www.shixiseng.com/intern/inn_0keehsxhbzrh?pcm=pc_SearchList
+  [nowcoder] Java开发_4399游戏实习 | - | 北京 | email=admin@nowcoder.com (page) | https://www.nowcoder.com/jobs/detail/323498
+  [nowcoder] HR-人才培养与发展（实习）_快手实习 | - | 北京 | email=liweihao06@kuaishou.com (content) | https://www.nowcoder.com/jobs/detail/476590
+  [campus] 清华大学校园招聘会用人单位参会须知 | - | 北京 | email=sccjob@163.com (content) | https://career.tsinghua.edu.cn/info/1031/5227.htm
+  [campus] [置顶]国际组织实习招聘信息汇总 | - | 北京 | email=未识别 (-) | https://career.tsinghua.edu.cn/info/1033/3543.htm
+
+=== 3. 单岗位详情页直接入库（无导航噪音） ===
+HTTP 200 total=1 title=Java开发_4399游戏实习 source=nowcoder
+
+=== 4. 岗位列表与来源汇总 GET /api/official/jobs ===
+HTTP 200 total=7 来源分布={'campus': 2, 'nowcoder': 2, 'shixiseng': 3}
+  #7 [campus] [置顶]国际组织实习招聘信息汇总 | - | email=- (-)
+  #6 [campus] 清华大学校园招聘会用人单位参会须知 | - | email=sccjob@163.com (content)
+  #5 [nowcoder] HR-人才培养与发展（实习）_快手实习 | - | email=liweihao06@kuaishou.com (content)
+  #4 [nowcoder] Java开发_4399游戏实习 | - | email=admin@nowcoder.com (page)
+  #3 [shixiseng] Java开发实习招聘-妙客莱音实习生招聘 | - | email=doreen@mshare.cn (page)
+  #2 [shixiseng] Java开发实习招聘-蜀俊博凌实习生招聘 | - | email=doreen@mshare.cn (page)
+  #1 [shixiseng] Java开发实习招聘-墨泊可士实习生招聘 | - | email=doreen@mshare.cn (page)
+
+=== 5. 结论 ===
+公开岗位页（实习僧、牛客、高校就业网）无需任何个人 API/token 即完成真实抓取入库，来源自动识别并标注；
+单岗位详情页直接成单条记录，列表页只保留岗位链接；猎聘官方 API 通道保持原样，未在本次调用中使用任何个人 token。
